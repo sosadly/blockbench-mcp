@@ -2357,7 +2357,256 @@ const INSPECTION_GUIDE = [
 	'   the reference. Then request_review.',
 ].join('\n');
 
+const CREATURE_GUIDE = [
+	'CREATURES AND ANIMALS (beasts, monsters, pets, mounts, bosses) — the recipe.',
+	'Scale: 16 units = 1 block. Feet on y=0, body along Z, the FACE points to -Z.',
+	'Total height (top of the head): cat 9, wolf 16, deer 28, horse 30, bear 22, boss 40+.',
+	'',
+	'1. SKELETON + BASE BODY in one call — with the BUILD of the animal:',
+	'     create_rig {type:"quadruped", build:"deer", height:28, tail_segments:1}',
+	'   build sets the proportions that make the silhouette read: canine (wolf, dog, fox),',
+	'   deer (stag, elk, goat: long legs, upright neck), horse, bovine (cow, bison), feline',
+	'   (cat, lion: low and long), bear (thick, deep, big head), boar (pig, hippo), lizard',
+	'   (crocodile, low dragon: sprawled, long tail), rodent (rabbit, mouse). Tune with',
+	'   leg_length / neck_length / body_length / head_size multipliers (1.3 = 30% more).',
+	'   height = top of the head: cat 9, wolf 16, deer 28, horse 30, bear 22, boss 40+.',
+	'   (a two-legged monster: type "humanoid"; anything else: add_groups, bones on joints).',
+	'   It returns bones AND placeholder cubes: head, neck, body_chest, body_mid, body_rear,',
+	'   leg_upper_front_right, leg_lower_front_right, paw_front_right, ..., tail1-3.',
+	'   KEEP them and reshape with edit_element — do not delete and start from boxes.',
+	'   LOOK at it now (screenshot_views {views:["left","front_right"]}): if the side view',
+	'   is not already this animal, fix the build before adding anything.',
+	'',
+	'2. SHAPE THE BODY so it is not a plank (edit_element {element, from, to}):',
+	'   - chest: the widest and deepest block; belly: 1-2 narrower and its underside 1-2',
+	'     higher (the tuck); rear: wide again. Three different blocks, never one slab.',
+	'   - bevel_cubes {cubes:["body_chest","body_mid","body_rear","head"]} cuts their square',
+	'     edges — one call, and the body stops reading as boxes.',
+	'   - neck: rotate the neck BONE 20-40 (edit_element {element:"neck", rotation:[30,0,0]}',
+	'     lifts the head up and back); long necks get 2 segments.',
+	'   - legs taper: upper thick, lower thin, hoof / paw wider again and longer to the front.',
+	'     Hind legs bend back at the hock: leg_upper_back rotation [15,0,0], leg_lower_back',
+	'     [-25,0,0].',
+	'',
+	'3. THE HEAD is where people look first — at least 10 cubes. attach puts a part ON a',
+	'   face of another cube (at:[a,b] from -1 to 1 across that face), so nothing floats:',
+	'     add_cubes {cubes:[',
+	'      {name:"muzzle", size:[4,3,3.5], attach:{to:"head", face:"front", at:[0,-0.6], embed:0.5}},',
+	'      {name:"nose", size:[2,1,0.6], attach:{to:"muzzle", face:"front", at:[0,0.9], embed:0.1}},',
+	'      {name:"jaw", size:[3.4,1,3.2], attach:{to:"muzzle", face:"bottom", at:[0,0.3], embed:0.2}},',
+	'      {name:"brow", size:[1.6,0.8,1.2], attach:{to:"head", face:"front", at:[0.75,0.8], embed:0.4}, mirror:true},',
+	'      {name:"eye_glow", size:[0.5,1,1], attach:{to:"head", face:"right", at:[-0.5,0.35], embed:0.2}, mirror:true},',
+	'      {name:"ear", size:[1.6,3,0.8], attach:{to:"head", face:"top", at:[0.85,0.6], embed:0.4}, rotation:[0,0,-25], mirror:true},',
+	'      {name:"cheek_tuft", size:[0.8,2.2,2], attach:{to:"head", face:"right", at:[0.3,-0.6], embed:0.2}, mirror:true}',
+	'     ]}',
+	'   (sizes fit the default head of 7 x 6 x 5; scale them to yours. mirror:true builds the',
+	'   other side. A cube named *_glow or *_core is painted emissive.)',
+	'',
+	'4. SECOND LAYER — what makes it THIS creature. One call each:',
+	'   - horns / antlers / tusks / tentacles — BOTH sides and the tines in one call:',
+	'       extrude_chain {name:"antler", base_origin:[1.6,27,-9], segments:5, segment_length:3,',
+	'         initial_size:[1.4,1.4], taper:0.6, curvature:[6,0,-7], mirror:true,',
+	'         branches:{count:3, length:3.5, angle:50}, parent:"head", create_bones:false}',
+	'     base_origin = where it leaves the head (read the head cube\'s top from create_rig).',
+	'     On the RIGHT side (+x) a NEGATIVE z curvature flares outward, positive x leans it',
+	'     back. The result has `goes`: "... toward the model\'s RIGHT (outward)" — if it says',
+	'     INWARD, flip the sign of z. More tines: add_cubes with attach to antler_right3_seg.',
+	'   - fur ruff, mane, spine plates, spikes, scales, moss, barnacles — things ON a surface:',
+	'       generate_array {on:{cube:"body_chest", face:"top"}, count:10, element_size:[2,1.2,2],',
+	'        jitter:[0.5,0.3,0.5], rotation_range:{min:[-12,-20,-12], max:[12,20,12]},',
+	'        name_prefix:"moss_tuft", seed:3}',
+	'     `on` scatters the elements over that face of that cube; no coordinates to compute.',
+	'     A single row (spine plates, a mohawk, teeth): add mode:"linear" and say which way it',
+	'     runs — on:{cube:"body_mid", face:"top", along:"z"} is a row down the spine.',
+	'   - wings: add_wing. Shells / carapace / saddle: add_hollow_volume.',
+	'   - shoulder and hip muscle pads, knee knobs, hoof splits, claws (3 per paw), teeth',
+	'     (generate_array along the jaw), nostrils, tail tuft: add_cubes with attach.',
+	'   - glowing marks / runes: SMALL thin cubes (0.3-0.5 thick, 1-2 wide) in a pattern, or',
+	'     voxelize_matrix of the glyph, named *_glow. Never one big coloured slab.',
+	'',
+	'5. BREAK THE SYMMETRY a little: one bent ear, a scar, a broken horn tip, uneven tufts.',
+	'   Rotate accents 10-30 degrees. Nothing alive is a perfect grid.',
+	'',
+	'6. LOOK before texturing: screenshot_views. Check: head big enough? legs under the',
+	'   body, not stilts? silhouette readable as this animal from the SIDE? Fix, look again.',
+	'',
+	'7. TEXTURE: pack_uv -> create_texture -> detail_cubes with one rule per part group:',
+	'     {match:"body|leg|neck|head|tail|muzzle|ear", material:"fur", color:"$coat"},',
+	'     {match:"belly|muzzle|cheek", material:"fur", color:"$coat.light"},',
+	'     {match:"hoof|paw|claw|nose", material:"leather", color:"$hoof"},',
+	'     {match:"antler|horn|tooth", material:"bone", color:"$antler"},',
+	'     {match:"moss", material:"foliage", color:"$moss"}, {match:"_glow", material:"emissive", color:"$rune"}',
+	'   (first match wins — put the specific rules first). Then eyes: an eye cube, or',
+	'   paint_face {cube:"head", style:"beady"}. paint_faces for stripes, spots, scars.',
+].join('\n');
+
+const WEAPON_GUIDE = [
+	'WEAPONS AND TOOLS (swords, axes, bows, staves, hammers, guns, shields) — the recipe.',
+	'Scale: 16 units = 1 block. A sword is 26-34 long, a dagger 12-16, a greataxe 36-44.',
+	'Build it UPRIGHT along Y with the grip at the bottom, centred on x=0, z=0; thin along Z.',
+	'One root bone (add_group {name:"weapon"}) so it can be attached to a hand later.',
+	'',
+	'1. EVERY WEAPON IS 4 ZONES, and each zone is several cubes, never one:',
+	'     business end (blade / head / limbs / barrel) -> joint (guard / collar / socket)',
+	'     -> grip (handle + wrap bands) -> end cap (pommel / butt / spike).',
+	'',
+	'2. THE BLADE / HEAD: draw its silhouette, do not stack boxes.',
+	'     voxelize_matrix {plane:"xy", origin:[-2.5,10,-0.5], pixel_size:1, merge_adjacent:true,',
+	'       parent:"weapon",',
+	'       palette:{"#":{name:"blade", depth:1}, "e":{name:"blade_edge", depth:0.5, offset_z:0.25},',
+	'                "f":{name:"blade_fuller", depth:1.3, offset_z:-0.15}},',
+	'       matrix:["..e..",',
+	'               ".e#e.",',
+	'               ".e#e.",',
+	'               "e#f#e",',
+	'               "e#f#e",',
+	'               "e#f#e",',
+	'               "e#f#e",',
+	'               "e###e"]}',
+	'   (shortened: a real sword blade is 16-22 rows. An odd width keeps it centred on x=0:',
+	'   origin x = -width/2. The bottom row lands on origin y, so the guard goes just below.)',
+	'   Three characters = three layers: a thin edge, the body, a raised or sunken centre',
+	'   line. A blade with one thickness reads as a plank. Curved blades, axe heads, scythes,',
+	'   bow limbs and shield faces are drawn the same way.',
+	'',
+	'3. GUARD / COLLAR: a crossbar wider than the blade + a block where blade meets grip +',
+	'   tips at the ends (rotate them 15-30 degrees). 4-7 cubes. add_cubes with attach.',
+	'',
+	'4. GRIP: add_cylinder {axis:"y", radius:0.9, length:7, sides:8} or a 1.5 x 7 x 1.5 cube,',
+	'   then WRAP BANDS around it:',
+	'     generate_array {mode:"linear", count:4, element_size:[2,0.6,2], start:[0,3,0], end:[0,8,0],',
+	'       name_prefix:"grip_wrap", parent:"weapon"}',
+	'',
+	'5. POMMEL: 2-3 cubes — a block, a cap rotated 45 degrees, a stud or a gem.',
+	'',
+	'6. THE FOCAL POINT (one, not five): a gem in the guard, runes down the fuller, a glowing',
+	'   core, a skull, a ribbon. Name glowing cubes *_glow / *_core — they bake emissive.',
+	'',
+	'7. THICKNESS: nothing is paper. Blade 0.6-1.2 thick, guard 1.5-2.5, pommel 2-3. Vary the',
+	'   thickness between zones so the profile changes when the weapon turns.',
+	'',
+	'8. TEXTURE: pack_uv -> create_texture -> detail_cubes:',
+	'     {match:"edge", material:"metal", color:"$steel.light"}, {match:"blade|head", material:"metal", color:"$steel"},',
+	'     {match:"guard|pommel|collar", material:"gold", color:"$brass"}, {match:"wrap", material:"leather", color:"$leather"},',
+	'     {match:"grip|haft|handle", material:"wood", color:"$wood"}, {match:"gem|_glow|_core", material:"emissive", color:"$gem"}',
+	'   Budget: simple 16+, standard 32-50, hero 60-100 cubes. Look from the side AND edge-on.',
+].join('\n');
+
+const ARMOR_GUIDE = [
+	'ARMOUR AND WEARABLES (helmets, full sets, robes, crowns, backpacks) — the recipe.',
+	'Armour is PLATES LAYERED ON A BODY. The body underneath is a Minecraft player:',
+	'   head 8x8x8 at y 24-32 · torso 8x12x4 at y 12-24 · arms 4x12x4 at x 4..8 · legs 4x12x4.',
+	'For a wearable GeckoLib armour the bones are armorHead, armorBody, armorRightArm,',
+	'armorLeftArm, armorRightLeg, armorLeftLeg, armorRightBoot, armorLeftBoot on the player\'s',
+	'joints (head / body [0,24,0], arms [±5,22,0], legs [±1.9,12,0]); the body itself is not',
+	'exported. For an armoured NPC: create_rig {type:"humanoid"} and build over its cubes.',
+	'',
+	'1. THE SHELL FIRST (one piece per body part, 0.5 bigger than the body on every side):',
+	'     helm_shell, chest_shell, arm_shell x2, leg_shell x2, boot x2.',
+	'   add_hollow_volume makes a helmet with an open face; plain cubes do the rest.',
+	'',
+	'2. PLATES ON THE SHELL — each 0.5 thick, standing 0.5 proud, overlapping like roof tiles:',
+	'     add_cubes {cubes:[',
+	'      {name:"breastplate", size:[7,6,0.5], attach:{to:"chest_shell", face:"front", at:[0,0.5]}},',
+	'      {name:"ab_plate", size:[6,3,0.5], attach:{to:"chest_shell", face:"front", at:[0,-0.6]}},',
+	'      {name:"pauldron_base", size:[5,2,5.5], attach:{to:"arm_shell_right", face:"top", at:[0.3,0]}, mirror:true},',
+	'      {name:"pauldron_cap", size:[4,1,4.5], attach:{to:"pauldron_base_right", face:"top", at:[0,0]}, mirror:true},',
+	'      {name:"pauldron_lip", size:[5.5,0.5,6], attach:{to:"pauldron_base_right", face:"bottom", at:[0,0], embed:0.25}, mirror:true}',
+	'     ]}',
+	'   Stack 2-4 shrinking plates for anything round: a helmet dome (helm_dome on helm_shell,',
+	'   helm_dome_top on helm_dome), a pauldron, a knee cap.',
+	'',
+	'3. THE LIST PEOPLE FORGET (each is 1-4 cubes, attach them):',
+	'   helmet: brow band, nasal / visor / face plate, cheek guards, crest or horns, ear discs',
+	'   torso: gorget (neck ring), breastplate, ab plates, belt + buckle, back plate',
+	'   arms: pauldron (base + cap + lip), couter (elbow), vambrace plate, cuff, knuckles',
+	'   legs: tassets hanging from the belt, cuisse (thigh), knee cap, greave, boot cuff, toe cap, sole',
+	'   cloth: tabard, cape (add_flare {arc_degrees:200}), sash — cloth between the metal',
+	'',
+	'4. A THEME, REPEATED. Pick ONE motif (a crescent, a flame, a leaf, a skull, a wave) and',
+	'   put it on the helmet crest, the chest medallion, the belt buckle, the pauldrons and the',
+	'   boots. voxelize_matrix draws it; generate_array {mode:"radial"} makes halos and crowns.',
+	'   A set with one repeated motif looks designed; a set without one looks like boxes.',
+	'',
+	'5. TRIMS AND RIVETS: a 0.5 rim along the bottom of every big plate (a different metal),',
+	'   studs at plate corners (generate_array {on:{cube, face}}), a gem in each motif.',
+	'',
+	'6. TEXTURE: pack_uv -> create_texture (512 wide for a full set) -> detail_cubes:',
+	'     {match:"rim|trim|lip|band|crest|buckle|bezel", material:"gold", color:"$trim"},',
+	'     {match:"shell", material:"leather", color:"$under"}, {match:"cape|tabard|sash", material:"cloth", color:"$cloth"},',
+	'     {match:"gem|_glow|_core", material:"emissive", color:"$gem"}, {match:".", material:"metal", color:"$plate"}',
+	'   with pattern:[{type:"panels", rivets:true}] on the big plates.',
+	'   Budget: a single piece 30+, a standard full set 90-130, a hero set 150+ cubes.',
+].join('\n');
+
+const PROP_GUIDE = [
+	'PROPS, ITEMS, FURNITURE, BLOCKS AND BUILDINGS — the recipe.',
+	'Scale: 16 units = 1 block. A chest is 14 wide, a table 16, a door 16 x 32, a lantern 6-8.',
+	'',
+	'1. NO OBJECT IS ONE BOX. Split it the way it would be BUILT in real life:',
+	'     crate   = 6 boards + 12 edge battens + corner brackets + lid + handles + nails',
+	'     lantern = base + 4 posts + cage bars + cap + ring + glowing core (lantern_core)',
+	'     house   = foundation + corner posts + wall panels + beams + roof (add_flare /',
+	'               generate_array shingles) + door + windows + chimney + props outside',
+	'',
+	'2. FRAME + PANEL: the big faces sit 0.5 BEHIND a frame of battens / trims (or the frame',
+	'   stands 0.5 proud). add_hollow_volume makes boxes, crates and rooms with real walls',
+	'   and a cavity; put something inside (it returns the cavity bounds).',
+	'',
+	'3. ROUND PARTS ARE ROUND: add_cylinder for barrels, pots, pillars, wheels, lamp glass,',
+	'   table legs; add_pipe for handles, rails and chains; add_flare for roofs and shades.',
+	'',
+	'4. HARDWARE AND WEAR tell the story: hinges, latch, lock, handles, rivets',
+	'   (generate_array {on:{cube, face}}), straps, a chipped corner (a small cube rotated',
+	'   20 degrees), moss or snow on top faces, a label, a rune, a crack.',
+	'   bevel_cubes on the biggest blocks cuts their square edges in one call.',
+	'',
+	'5. ONE FOCAL POINT: the glowing core, the gem, the lock, the sign. Name it *_glow / *_core.',
+	'',
+	'6. TEXTURE: pack_uv -> create_texture -> detail_cubes:',
+	'     {match:"board|plank|panel|beam|post", material:"wood", color:"$wood", pattern:[{type:"planks"}]},',
+	'     {match:"batten|frame|trim", material:"wood", color:"$wood.shadow"},',
+	'     {match:"hinge|latch|rivet|band|bracket|handle", material:"metal", color:"$iron"},',
+	'     {match:"wall|stone|foundation", material:"stone", color:"$stone", pattern:[{type:"bricks"}]},',
+	'     {match:"_glow|_core", material:"emissive", color:"$glow"}',
+	'   Budget: simple item 14+, standard prop 30-50, hero prop or building 60-120 cubes.',
+].join('\n');
+
+const QUICKSTART_GUIDE = [
+	'QUICKSTART — the whole job in order. Every tool result ends with `next`: do what it says.',
+	'',
+	'1. new_project {format:"geckolib_model" (animated mob / armour) | "bedrock" | "free", name}',
+	'2. Known subject (a named character, a real animal, a franchise item)? find_references,',
+	'   load 2-4, get_reference. Original idea? skip.',
+	'3. plan_model {subject, kind, parts:[...], materials:{...}, motifs:[...]} — REQUIRED.',
+	'   It checks the part list, sets the cube budget, stores the palette and returns the',
+	'   playbook for this kind of model (creature, character, armor, weapon, prop, mechanism).',
+	'4. BUILD IN PASSES, never the whole model in one call (over 60 cubes per add_cubes is',
+	'   refused): create_rig / add_groups, then pass 1 the main masses, pass 2 the second',
+	'   layer, pass 3 the small details — add_cubes (center+size, attach, mirror) and the',
+	'   shape tools. Name every cube after its plan part.',
+	'5. LOOK BETWEEN PASSES: screenshot_views after the first 20-40 cubes and after every',
+	'   pass. Its text lists z-fighting and floating parts the picture does not show: fix',
+	'   them and the proportions while it is cheap. bevel_cubes un-boxes the big masses.',
+	'6. check_model -> fix -> audit_complexity until it passes the budget.',
+	'7. pack_uv -> create_texture -> detail_cubes {materials:[one rule per part group]}',
+	'   -> paint_face / paint_faces -> screenshot_views -> fix colours.',
+	'8. request_review (the user decides), then save_project / export_project.',
+	'',
+	'THE FIVE THINGS THAT MAKE A MODEL LOOK GOOD:',
+	'  a. Enough parts: the budget in plan_model is a floor, the target is the goal.',
+	'  b. Layers: plates, fur, trims and straps stand 0.3-0.8 proud of what is under them.',
+	'  c. No bare slabs: every big face gets a trim, a panel, a row of something, or a bevel.',
+	'  d. One repeated motif and one focal point (a gem, a glow, an emblem).',
+	'  e. A texture with a rule for EVERY part group, and a face / eyes on anything alive.',
+].join('\n');
+
 const GUIDES = {
+	quickstart: QUICKSTART_GUIDE,
+	creature: CREATURE_GUIDE,
+	weapon: WEAPON_GUIDE,
+	armor: ARMOR_GUIDE,
+	prop: PROP_GUIDE,
 	modeling: MODELING_GUIDE,
 	detailing: DETAILING_GUIDE,
 	texturing: TEXTURING_GUIDE,
@@ -2659,7 +2908,151 @@ function humanoidTemplate(o) {
 }
 
 /** Quadruped skeleton in canonical space (shoulder height ~12, body along Z). */
+// ---- body builds: the proportions of the animal, not just "a quadruped" ------
+// One template gives every four-legged thing the build of a dog, and a model
+// that does not reshape it ships a deer on terrier legs. A build sets what makes
+// the animal recognisable from the side: leg length against body depth, how the
+// neck carries the head, how long and wide the trunk is.
+//   leg     ground to the underside of the body      neck_up / neck_fwd  how far the
+//   body    [width, depth, length]                    head sits above / ahead of the back
+//   head    [width, height, length]   snout [w,h,l]   tail [segments, segment length, thickness]
+const QUADRUPED_BUILDS = {
+	deer:   { leg: 12.5, leg_w: 2.2, body: [6.4, 6.5, 17], neck_up: 7, neck_fwd: 3.5, neck_w: 3.4, head: [4.6, 4.8, 5.2], snout: [3, 2.6, 3.6], tail: [1, 2.6, 1.6], paw: 'hoof' },
+	horse:  { leg: 13, leg_w: 2.6, body: [7.4, 7.6, 18], neck_up: 8.5, neck_fwd: 3, neck_w: 4, head: [4.8, 5.2, 6], snout: [3.6, 3.2, 4.6], tail: [3, 3.4, 1.8], paw: 'hoof' },
+	bovine: { leg: 9, leg_w: 3, body: [9.5, 9.5, 18], neck_up: 1.5, neck_fwd: 3, neck_w: 5.5, head: [6.2, 6.6, 6.4], snout: [4.8, 3.8, 3.2], tail: [2, 3.6, 1.2], paw: 'hoof' },
+	feline: { leg: 7.5, leg_w: 2.4, body: [6.4, 6, 16], neck_up: 1.5, neck_fwd: 2.4, neck_w: 4.2, head: [6, 5.4, 5], snout: [3, 2.2, 2], tail: [4, 3.4, 1.4], paw: 'paw' },
+	bear:   { leg: 7, leg_w: 4, body: [11, 10.5, 17], neck_up: 0.5, neck_fwd: 2.4, neck_w: 7, head: [8, 7, 6.5], snout: [4, 3.2, 3.6], tail: [1, 1.8, 2], paw: 'paw' },
+	boar:   { leg: 5.5, leg_w: 3, body: [9.5, 9, 17], neck_up: 0, neck_fwd: 1.6, neck_w: 7, head: [7.4, 7.4, 6.6], snout: [4, 3.4, 4.2], tail: [1, 2.4, 0.9], paw: 'hoof' },
+	lizard: { leg: 3, leg_w: 2.4, body: [8, 4.6, 20], neck_up: 0, neck_fwd: 3, neck_w: 5, head: [6, 3.6, 6.5], snout: [4.6, 2.6, 5], tail: [5, 4.2, 3.2], paw: 'paw', splay: 1.6 },
+	rodent: { leg: 2.6, leg_w: 1.8, body: [6, 6, 10], neck_up: 0.6, neck_fwd: 1, neck_w: 4.4, head: [5.4, 5, 5], snout: [2.6, 2, 1.8], tail: [2, 3, 0.8], paw: 'paw' },
+};
+const BUILD_ALIASES = {
+	stag: 'deer', elk: 'deer', moose: 'deer', antelope: 'deer', gazelle: 'deer', goat: 'deer', sheep: 'deer', ram: 'deer', llama: 'deer', alpaca: 'deer', giraffe: 'deer', reindeer: 'deer',
+	pony: 'horse', unicorn: 'horse', donkey: 'horse', zebra: 'horse', camel: 'horse',
+	cow: 'bovine', bull: 'bovine', ox: 'bovine', bison: 'bovine', buffalo: 'bovine', yak: 'bovine', rhino: 'bovine', elephant: 'bovine',
+	cat: 'feline', lion: 'feline', tiger: 'feline', panther: 'feline', lynx: 'feline', leopard: 'feline', cheetah: 'feline',
+	panda: 'bear', gorilla: 'bear', badger: 'bear', wolverine: 'bear',
+	pig: 'boar', hog: 'boar', hippo: 'boar', tapir: 'boar', capybara: 'boar',
+	crocodile: 'lizard', alligator: 'lizard', salamander: 'lizard', gecko: 'lizard', dragon: 'lizard', drake: 'lizard', turtle: 'lizard', newt: 'lizard', iguana: 'lizard',
+	mouse: 'rodent', rat: 'rodent', rabbit: 'rodent', bunny: 'rodent', hare: 'rodent', squirrel: 'rodent', hamster: 'rodent', hedgehog: 'rodent',
+	wolf: 'canine', dog: 'canine', fox: 'canine', hound: 'canine', jackal: 'canine', hyena: 'canine', coyote: 'canine',
+};
+
+/** The build asked for, or null for the classic canine template. Throws on an unknown one. */
+function quadrupedBuild(o) {
+	if (o.build == null || o.build === '') return null;
+	let key = String(o.build).toLowerCase().replace(/[^a-z]/g, '');
+	key = BUILD_ALIASES[key] || key;
+	if (key === 'canine' || key === 'default') return null;
+	const base = QUADRUPED_BUILDS[key];
+	if (!base) {
+		throw new Error(`Unknown build "${o.build}". Use one of: canine (default), ${Object.keys(QUADRUPED_BUILDS).join(', ')} — or an animal name they cover (stag, cow, cat, lion, pig, crocodile, rabbit, ...).`);
+	}
+	const P = Object.assign({}, base, { key });
+	const mul = (v, lo, hi) => Math.max(lo, Math.min(hi, numOr(v, 1)));
+	P.leg = base.leg * mul(o.leg_length, 0.4, 2.5);
+	P.neck_up = base.neck_up * mul(o.neck_length, 0, 3) + (base.neck_up === 0 && numOr(o.neck_length, 1) > 1 ? (numOr(o.neck_length, 1) - 1) * 3 : 0);
+	P.body = [base.body[0] * mul(o.body_width, 0.5, 2), base.body[1], base.body[2] * mul(o.body_length, 0.5, 2)];
+	P.head = base.head.map((v) => v * mul(o.head_size, 0.5, 2));
+	P.snout = base.snout.map((v) => v * mul(o.head_size, 0.5, 2));
+	return P;
+}
+
+/** A quadruped with the proportions of build P (see QUADRUPED_BUILDS). Same bone and cube names as the classic template. */
+function quadrupedFromBuild(o, P) {
+	const legSeg = Math.max(2, Math.min(3, o.leg_segments == null ? 3 : o.leg_segments));
+	const bones = [];
+	const cubes = [];
+	const r = (v) => Math.round(v * 100) / 100;
+	const B = (name, origin, parent) => { bones.push({ name, origin: origin.map(r), parent }); return name; };
+	const C = (name, from, to, parent) => cubes.push({ name, from: from.map(r), to: to.map(r), parent });
+
+	const [W, D, L] = P.body;
+	const belly = P.leg, back = P.leg + D;
+	const zF = -L * 0.47, zR = L * 0.53;         // front and rear ends of the trunk
+	const zChest = zF + L * 0.28, zMid = zF + L * 0.56;
+	const midY = belly + D * 0.5;
+
+	B('root', [0, 0, 0], null);
+	B('hips', [0, midY, zR - L * 0.2], 'root');
+	const spine = B('spine', [0, midY, zMid - L * 0.14], 'hips');
+	const chest = B('chest', [0, midY, zChest - L * 0.1], spine);
+	// The neck rises from the top front of the chest; the head sits on its end.
+	const neckBase = [0, back - D * 0.3, zF + 1];
+	const neckTop = [0, back + P.neck_up, zF - P.neck_fwd];
+	const neck = B('neck', neckBase, chest);
+	const [hw, hh, hl] = P.head;
+	const headPivot = [0, neckTop[1] - hh * 0.15, neckTop[2] + 0.4];
+	const head = B('head', headPivot, neck);
+	if (o.jaw) B('jaw', [0, headPivot[1] - hh * 0.2, headPivot[2] - hl * 0.7], head);
+
+	// Three different blocks, never one slab: deep chest, tucked belly, wide rump.
+	C('body_rear', [-W / 2, belly + D * 0.04, zMid - 0.2], [W / 2, back - D * 0.03, zR], 'hips');
+	C('body_mid', [-W * 0.46, belly + D * 0.14, zChest - 0.2], [W * 0.46, back - D * 0.06, zMid + 0.2], spine);
+	C('body_chest', [-W * 0.53, belly - D * 0.04, zF], [W * 0.53, back + D * 0.03, zChest + 0.2], chest);
+	// Neck: a block from inside the chest up to under the head.
+	const nw = P.neck_w / 2;
+	const nDepth = Math.max(2.4, P.neck_w * 0.85);
+	C('neck', [-nw, neckBase[1] - D * 0.25, Math.min(neckTop[2], zF) - nDepth * 0.2], [nw, neckTop[1], Math.max(neckBase[2] + 1.4, neckTop[2] + nDepth)], neck);
+	const hy0 = neckTop[1] - hh * 0.45;
+	const hz1 = neckTop[2] + hl * 0.35;
+	C('head', [-hw / 2, hy0, hz1 - hl], [hw / 2, hy0 + hh, hz1], head);
+	if (o.jaw) {
+		const [sw, sh, sl] = P.snout;
+		C('snout', [-sw / 2, hy0 + 0.1, hz1 - hl - sl + 0.5], [sw / 2, hy0 + 0.1 + sh, hz1 - hl + 0.5], 'jaw');
+	}
+
+	const lw = P.leg_w, splay = P.splay || 0;
+	// The legs stand a little proud of the trunk, so no leg face shares a plane with it.
+	const legX = Math.max(lw / 2 + 0.2, W * 0.53 + 0.25 - (lw / 2 + 0.3)) + splay;
+	const top = belly + Math.min(2.5, D * 0.3);          // the upper leg runs up into the body
+	const knee = Math.max(1.2, P.leg * 0.52);
+	const ankle = Math.max(0.9, Math.min(2, P.leg * 0.16));
+	[['front', zF + lw * 0.9 + 0.6, chest], ['back', zR - lw * 0.9 - 0.8, 'hips']].forEach(([row, z, parent]) => {
+		['right', 'left'].forEach((side) => {
+			const m = side === 'right' ? 1 : -1;
+			const sfx = '_' + row + '_' + side;
+			const x = legX * m;
+			const box = (half, y0, y1, zOff, zHalfFront, zHalfBack) => [
+				[x - half, y0, z + zOff - zHalfFront], [x + half, y1, z + zOff + zHalfBack],
+			];
+			const up = B('leg_upper' + sfx, [x, top, z], parent);
+			const uw = lw / 2 + 0.3;
+			let bx = box(uw, knee - 0.3, top + 0.4, 0, uw + 0.1, uw - 0.1);
+			C('leg_upper' + sfx, bx[0], bx[1], up);
+			let last = up;
+			const hock = row === 'back' ? Math.min(0.8, lw * 0.3) : 0;
+			if (legSeg >= 2) {
+				last = B('leg_lower' + sfx, [x, knee, z + hock], up);
+				bx = box(lw / 2, legSeg >= 3 ? ankle - 0.1 : 0, knee + 0.2, hock, lw / 2, lw / 2);
+				C('leg_lower' + sfx, bx[0], bx[1], last);
+			}
+			if (legSeg >= 3) {
+				const paw = B('paw' + sfx, [x, ankle, z], last);
+				const pw = lw / 2 + (P.paw === 'hoof' ? 0.15 : 0.35);
+				bx = box(pw, 0, ankle + 0.2, 0, pw + (P.paw === 'hoof' ? 0.3 : 1), pw - 0.1);
+				C('paw' + sfx, bx[0], bx[1], paw);
+			}
+		});
+	});
+
+	const [tailDefault, tailLen, tailThick] = P.tail;
+	const tailSeg = Math.max(0, Math.min(6, o.tail_segments == null ? tailDefault : o.tail_segments));
+	let tailParent = 'hips';
+	for (let i = 1; i <= tailSeg; i++) {
+		const z0 = zR - 0.5 + (i - 1) * (tailLen - 0.4);
+		const t = Math.max(0.5, tailThick * (1 - (i - 1) * 0.14));
+		const y = back - D * 0.25 - i * 0.3;
+		const n = B('tail' + i, [0, y, z0], tailParent);
+		C('tail' + i, [-t / 2, y - t / 2, z0], [t / 2, y + t / 2, z0 + tailLen], n);
+		tailParent = n;
+	}
+	return { bones, cubes, height: hy0 + hh, build: P.key };
+}
+
 function quadrupedTemplate(o) {
+	const P = quadrupedBuild(o);
+	if (P) return quadrupedFromBuild(o, P);
 	const legSeg = Math.max(2, Math.min(3, o.leg_segments == null ? 3 : o.leg_segments));
 	const bones = [];
 	const cubes = [];
@@ -4324,6 +4717,15 @@ function aabbOverlap(a, b, pad) {
  * so rotated cubes, inflate and posed bones are all accounted for. `focus`
  * limits the search to pairs involving those cubes (a generator's own output).
  */
+/** True when two cubes are pieces of the same bevelled block (see bevelCube). */
+function sameBevelBlock(a, b) {
+	if (a.parent !== b.parent) return false;
+	const an = a.name, bn = b.name;
+	const ab = /_bevel_[xz]$/.test(an), bb = /_bevel_[xz]$/.test(bn);
+	if (!ab && !bb) return false;
+	return an.replace(/_bevel_[xz]$/, '') === bn.replace(/_bevel_[xz]$/, '');
+}
+
 function findZFighting(opts) {
 	opts = opts || {};
 	const eps = opts.eps != null ? opts.eps : 0.02;
@@ -4340,6 +4742,9 @@ function findZFighting(opts) {
 		for (let j = i + 1; j < infos.length && pairs.length < limit; j++) {
 			const B = infos[j];
 			if (focusSet && !aFocus && !focusSet.has(B.cube.uuid)) continue;
+			// The three pieces of one bevelled block do share planes, but only where
+			// the third piece covers both faces: nothing visible, nothing to fix.
+			if (sameBevelBlock(A.cube, B.cube)) continue;
 			if (!aabbOverlap(A, B, eps)) continue;
 			let best = null;
 			for (const fa of A.faces) {
@@ -5230,7 +5635,7 @@ function paintEngineBake(tex, cubes, opts) {
 	allInfos.forEach((i) => { minY = Math.min(minY, i.min[1]); maxY = Math.max(maxY, i.max[1]); });
 	const spanY = Math.max(1e-6, maxY - minY);
 
-	const stats = { faces: 0, pixels: 0, materials: {}, uv_overlap_pixels: 0 };
+	const stats = { faces: 0, pixels: 0, materials: {}, uv_overlap_pixels: 0, unmatched: [] };
 	const owner = new Int32Array(tex.width * tex.height).fill(-1);
 
 	// Height span of each PART (all cubes one rule paints, e.g. all the hair), measured on its
@@ -5261,7 +5666,9 @@ function paintEngineBake(tex, cubes, opts) {
 		const img = ctx2d.getImageData(0, 0, W, H);
 		const data = img.data;
 		cubes.forEach((cube, ci) => {
-			const rule = ruleFor(cube.name, opts.rules) || {};
+			const matched = ruleFor(cube.name, opts.rules);
+			if (!matched && !opts.base) stats.unmatched.push(cube.name);
+			const rule = matched || {};
 			const part = partSpan.get(rule) || null;
 			const mat = resolveMaterial(rule, cube.name);
 			if (glowRe.test(cube.name)) mat.emissive = true;
@@ -6031,6 +6438,196 @@ function slugKey(s) {
 /** In-plane axes [a, b] used by attach.at for each face: north/south [x,y], east/west [z,y], up/down [x,z]. */
 const ATTACH_AXES = { north: [0, 1], south: [0, 1], east: [2, 1], west: [2, 1], up: [0, 2], down: [0, 2] };
 
+// ---- bevel: a box with its edges cut ------------------------------------------
+// One cube per mass is what makes a model read as crates. The cheapest cure is
+// the stepped bevel every Blockbench artist uses: three boxes in the same place,
+// each full-size along one axis and inset by `b` on the other two. Their union
+// is the original box with a b x b notch along all twelve edges. Where two of
+// them share a plane the third covers it, so nothing flickers (findZFighting
+// skips pairs inside one block), and none is hidden inside another.
+//   <name>          keeps the full height  (its up / down faces are the block's)
+//   <name>_bevel_x  keeps the full width   (east / west faces)
+//   <name>_bevel_z  keeps the full depth   (north / south faces)
+
+/** The piece of a bevelled block that owns the face `dir` (the block itself when it is not bevelled). */
+function faceOwner(cube, dir) {
+	if (!cube || !(cube instanceof Cube)) return cube;
+	const g = FACE_GEOM[dir];
+	if (!g || g.axis === 1) return cube;
+	const base = cube.name.replace(/_bevel_[xz]$/, '');
+	const want = base + (g.axis === 0 ? '_bevel_x' : '_bevel_z');
+	if (cube.name === want) return cube;
+	const sib = Cube.all.find((c) => c.name === want && c.parent === cube.parent);
+	return sib || cube;
+}
+
+/** The _bevel_x / _bevel_z pieces that belong to this cube when it is the core of a bevelled block. */
+function bevelPieces(cube) {
+	if (!cube || !(cube instanceof Cube) || /_bevel_[xz]$/.test(cube.name)) return [];
+	return Cube.all.filter((c) => c.parent === cube.parent && (c.name === cube.name + '_bevel_x' || c.name === cube.name + '_bevel_z'));
+}
+
+/** Give a bevelled block a new overall box [from, to]: all three pieces follow, the cut depth is kept. */
+function resizeBevelBlock(core, pieces, from, to) {
+	const px = pieces.find((c) => /_bevel_x$/.test(c.name));
+	const pz = pieces.find((c) => /_bevel_z$/.test(c.name));
+	const size = [0, 1, 2].map((i) => to[i] - from[i]);
+	const old = px ? core.from[0] - px.from[0] : (pz ? core.from[2] - pz.from[2] : 0.5);
+	const b = bevelAmountFor(size, old > 0 ? old : 0.5) || Math.min(0.25, Math.min(size[0], size[1], size[2]) / 4);
+	const piece = (full) => ({
+		from: from.map((v, i) => (i === full ? v : R3(v + b))),
+		to: to.map((v, i) => (i === full ? v : R3(v - b))),
+	});
+	const set = (c, box) => { if (c) { c.from = box.from; c.to = box.to; } };
+	set(core, piece(1)); set(px, piece(0)); set(pz, piece(2));
+}
+
+/** A sensible bevel for a box of this size: ~15% of its thinnest side, on the half-unit grid. */
+function bevelAmountFor(size, asked) {
+	const mn = Math.min(size[0], size[1], size[2]);
+	let b = asked > 0 ? asked : Math.max(0.5, Math.round(mn * 0.15 * 2) / 2);
+	const most = Math.floor((mn / 3) * 2) / 2; // leave at least a third as the core
+	b = Math.min(b, most);
+	return b >= 0.25 ? b : 0;
+}
+
+/** Turn one cube into its three-piece bevelled form. Returns the two new cubes, or null when it cannot be bevelled. */
+function bevelCube(cube, asked) {
+	if (/_bevel_[xz]$/.test(cube.name)) return null;
+	if (Cube.all.some((c) => c.name === cube.name + '_bevel_x' && c.parent === cube.parent)) return null;
+	const size = [0, 1, 2].map((i) => cube.to[i] - cube.from[i]);
+	const b = bevelAmountFor(size, asked);
+	if (!b) return null;
+	const f = cube.from.slice(), t = cube.to.slice();
+	const piece = (full) => ({
+		from: f.map((v, i) => (i === full ? v : R3(v + b))),
+		to: t.map((v, i) => (i === full ? v : R3(v - b))),
+	});
+	const py = piece(1), px = piece(0), pz = piece(2);
+	cube.from = py.from; cube.to = py.to;
+	const made = [];
+	[['_bevel_x', px], ['_bevel_z', pz]].forEach(([sfx, box]) => {
+		const c = new Cube({
+			name: cube.name + sfx, from: box.from, to: box.to,
+			origin: cube.origin.slice(), rotation: cube.rotation.slice(), inflate: Number(cube.inflate) || 0,
+			autouv: Format.box_uv ? 0 : 1, box_uv: !!Format.box_uv,
+		}).init();
+		c.addTo(cube.parent && cube.parent !== 'root' ? cube.parent : 'root');
+		if (Texture.all.length) c.applyTexture(Texture.getDefault(), true);
+		made.push(c);
+	});
+	return { amount: b, pieces: made };
+}
+
+/**
+ * generate_array {on:{cube, face}}: lay the elements out over one face of an
+ * existing cube. Every element goes through the same placement as `attach`, so
+ * it sits ON the surface, follows the cube's rotation and bone, and cannot float.
+ */
+function arrayOnFace(p, size0) {
+	const on = maybeParse(p.on);
+	const ref = typeof on === 'string' ? on : (on && (on.cube || on.to || on.target));
+	const found = ref ? findElement(ref) : null;
+	if (!found || !(found instanceof Cube)) {
+		throw new Error(`on.cube: cube "${ref}" not found. Pass on:{cube:"<name of an existing cube>", face:"top"|"front"|"back"|"left"|"right"|"bottom"}.`);
+	}
+	const face = normalizeFaceName((on && typeof on === 'object' && on.face) || 'top');
+	const target = faceOwner(found, face);
+	const g = FACE_GEOM[face];
+	const ax = ATTACH_AXES[face];
+	const box = cubeLocalBox(target);
+	const span = [box.max[ax[0]] - box.min[ax[0]], box.max[ax[1]] - box.min[ax[1]]];
+	const room = [Math.max(0.001, span[0] / 2 - size0[ax[0]] / 2), Math.max(0.001, span[1] / 2 - size0[ax[1]] / 2)];
+	const linear = String(p.mode || '').toLowerCase() === 'linear';
+	let nu, nv;
+	const counts = maybeParse(p.counts);
+	if (Array.isArray(counts) && counts.length >= 2) {
+		nu = Math.max(1, Math.round(counts[0])); nv = Math.max(1, Math.round(counts[1]));
+	} else {
+		const count = Math.max(1, Math.round(numOr(p.count, 8)));
+		if (linear) {
+			// A row runs along the face's longer side, or along the axis asked for
+			// (a spine row runs along z on a back whatever the back's proportions).
+			const along = on && typeof on === 'object' && on.along != null ? 'xyz'.indexOf(String(on.along).toLowerCase().replace(/[^xyz]/g, '')) : -1;
+			let alongU = span[0] >= span[1];
+			if (along === ax[0]) alongU = true; else if (along === ax[1]) alongU = false;
+			if (alongU) { nu = count; nv = 1; } else { nu = 1; nv = count; }
+		} else {
+			// Split the count over the two directions in proportion to the face.
+			const ratio = Math.max(0.05, span[0]) / Math.max(0.05, span[1]);
+			nu = Math.max(1, Math.round(Math.sqrt(count * ratio)));
+			nv = Math.max(1, Math.ceil(count / nu));
+		}
+	}
+	const limit = Array.isArray(counts) ? nu * nv : Math.max(1, Math.round(numOr(p.count, nu * nv)));
+	assertBudget(Math.min(nu * nv, limit), 'generate_array', numOr(p.max_cubes, MAX_GENERATED));
+	const spread = Math.max(0, Math.min(1.2, numOr(on && on.spread, 0.85)));
+	const rowAt = Math.max(-1.2, Math.min(1.2, numOr(on && on.row, 0)));
+	const embed = numOr(on && on.embed, Math.min(0.3, size0[g.axis] * 0.25));
+	const stagger = numOr(p.depth_stagger, 0);
+	const rand = makeRandom(p.seed);
+	const jitter = numN(maybeParse(p.jitter), 3, [0, 0, 0]);
+	const rotRange = maybeParse(p.rotation_range);
+	const rotMin = rotRange && rotRange.min !== undefined ? num3(rotRange.min, [0, 0, 0]) : null;
+	const rotMax = rotRange && rotRange.max !== undefined ? num3(rotRange.max, [0, 0, 0]) : null;
+	const baseRot = num3(maybeParse(p.rotation), [0, 0, 0]);
+	const prefix = String(p.name_prefix || 'element').replace(/[_\s]+$/, '');
+	const baseName = sideNameFor(prefix, p.side);
+	const lerp = (n, i) => (n > 1 ? -1 + (2 * i) / (n - 1) : 0);
+	const specs = [];
+	for (let i = 0; i < nu && specs.length < limit; i++) {
+		for (let j = 0; j < nv && specs.length < limit; j++) {
+			let u = lerp(nu, i) * spread, v = lerp(nv, j) * spread;
+			if (linear) { if (nv === 1) v = rowAt; else u = rowAt; }
+			u += (rand() * 2 - 1) * jitter[ax[0]] / room[0];
+			v += (rand() * 2 - 1) * jitter[ax[1]] / room[1];
+			const k = specs.length;
+			const rot = baseRot.slice();
+			if (rotMin && rotMax) for (let a = 0; a < 3; a++) rot[a] += rotMin[a] + rand() * (rotMax[a] - rotMin[a]);
+			const lift = (rand() * 2 - 1) * jitter[g.axis] * 0.5;
+			specs.push({
+				name: `${baseName}_${k + 1}`,
+				size: size0.slice(),
+				attach: { to: target.name, face, at: [Math.max(-1.3, Math.min(1.3, u)), Math.max(-1.3, Math.min(1.3, v))], embed: embed - lift - (stagger && k % 2 ? stagger : 0) },
+				rotation: rot.map((x) => +x.toFixed(3)),
+				inflate: numOr(p.inflate, 0),
+				parent: p.parent || undefined,
+			});
+		}
+	}
+	const created = {};
+	created[target.name] = target;
+	Undo.initEdit({ outliner: true, elements: [] });
+	const cubes = [];
+	try {
+		specs.forEach((s) => buildCubesFromSpecs(expandCubeSpecs([s], created), created).forEach((c) => cubes.push(c)));
+	} catch (e) {
+		cubes.forEach((c) => { try { c.remove(); } catch (_) {} });
+		Undo.cancelEdit ? Undo.cancelEdit() : Undo.finishEdit('MCP: generate array (failed)');
+		throw e;
+	}
+	// An element that landed where another part already sits on this face (a ruff
+	// tuft under the neck, a tooth inside the jaw) is buried: drop it.
+	const buried = [];
+	if (p.keep_buried !== true) {
+		const mine = new Set(cubes.map((c) => c.uuid));
+		findHiddenCubes(2000).forEach((h) => {
+			if (mine.has(h.a.cube.uuid) && !mine.has(h.b.cube.uuid)) buried.push({ cube: h.a.cube, inside: h.b.cube.name });
+		});
+		buried.forEach((x) => { try { x.cube.remove(); } catch (_) {} });
+	}
+	const kept = cubes.filter((c) => !buried.some((x) => x.cube === c));
+	Undo.finishEdit('MCP: generate array on face');
+	Canvas.updateAll();
+	const res = generatedReport(kept, { mode: linear ? 'linear' : 'grid', on: { cube: target.name, face }, layout: [nu, nv], embed: R3(embed) });
+	if (buried.length) {
+		res.dropped_buried = buried.length;
+		res.dropped_note = `${buried.length} element(s) would have been buried inside ${Array.from(new Set(buried.map((x) => x.inside))).slice(0, 4).join(', ')} and were not created.` +
+			(kept.length ? '' : ' Nothing is left: that face is covered by another part — pick a free face or move the row with on.row / on.spread.');
+	}
+	return reportZFighting(res, kept, 'Raise jitter or lower the count so the elements stop lining up, or pass depth_stagger 0.1.', p);
+}
+
 /**
  * Resolve one add_cube(s) spec into concrete {from,to,origin,rotation,parent}.
  * Accepts the classic from/to, or center+size, or attach:{to, face, at, embed}
@@ -6042,15 +6639,20 @@ function resolveCubePlacement(spec, created) {
 	if (spec.attach) {
 		const at = maybeParse(spec.attach);
 		const ref = at.to || at.cube || at.target;
-		const target = lookupCube(ref);
-		if (!target || !(target instanceof Cube)) {
-			throw new Error(`attach.to: cube "${ref}" not found. attach needs the NAME of an existing cube (or one created earlier in this call).`);
+		const named = lookupCube(ref);
+		if (!named || !(named instanceof Cube)) {
+			const all = (typeof Cube !== 'undefined' && Cube.all) ? Cube.all.map((c) => c.name) : [];
+			const key = String(ref || '').toLowerCase().split('_')[0];
+			const close = key ? all.filter((n) => n.toLowerCase().includes(key)).slice(0, 8) : [];
+			throw new Error(`attach.to: cube "${ref}" not found. attach needs the NAME of an existing cube (or one created earlier in this call).` +
+				(close.length ? ` Cubes with a similar name: ${close.join(', ')}.` : all.length ? ` Existing cubes include: ${all.slice(0, 12).join(', ')}.` : ''));
 		}
 		const size = num3(maybeParse(spec.size), [0, 0, 0]);
 		if (!spec.size || size.some((v) => !(v > 0))) {
 			throw new Error(`"${spec.name || 'cube'}": attach needs size:[w,h,d] (in the target cube's axes), all > 0.`);
 		}
 		const face = normalizeFaceName(at.face || 'front');
+		const target = faceOwner(named, face);
 		const g = FACE_GEOM[face];
 		const box = cubeLocalBox(target);
 		const ax = ATTACH_AXES[face];
@@ -6188,6 +6790,601 @@ function buildCubesFromSpecs(specs, created) {
 	return cubes;
 }
 
+// ---------------------------------------------------------------------------
+// WORKFLOW COACH — the plan, the budget, and "what to do next"
+//
+// A strong model keeps the whole pipeline in its head: decide what the thing is
+// made of, build past the blockout, look, fix, only then texture. A weaker one
+// reads the same playbook and then builds to the first number that says "ok",
+// never looks at the result and textures a blockout. The playbooks cannot fix
+// that — they are read once, 40 calls before they matter.
+//
+// So the workflow lives where every model reads it: in the tool results.
+//   plan_model   the model writes down the parts before building any of them;
+//                that list sets the budget and is what progress is measured on
+//   coach        every result ends with `progress` and `next`: the one step
+//                that comes now, worked out from the real state of the project
+//   gates        texturing refuses a model nobody has looked at or that is
+//                still a blockout (force:true overrides)
+// ---------------------------------------------------------------------------
+
+/** [minimum cubes to texture, cubes to aim for] and minimum plan parts, per kind and detail level. */
+const MODEL_KINDS = {
+	creature: {
+		label: 'creature / animal / monster', guide: 'creature',
+		cubes: { simple: [50, 70], standard: [90, 130], hero: [150, 220] },
+		parts: { simple: 12, standard: 20, hero: 30 },
+		forgotten: [
+			[/eye/, 'eyes (a small cube, or paint_face {style:"beady"})'],
+			[/ear|horn|antler|crest|fin|frill/, 'ears / horns / crest'],
+			[/snout|muzzle|beak|jaw|nose|mouth|teeth|tooth|fang/, 'muzzle, jaw, nose, teeth'],
+			[/tail/, 'tail'],
+			[/hoof|hooves|paw|claw|foot|feet|toe|talon/, 'hooves / paws / claws'],
+			[/fur|mane|ruff|tuft|scale|plate|spike|feather|moss|shell|spine/, 'surface cover: fur tufts, scales, spikes, feathers'],
+		],
+	},
+	character: {
+		label: 'character / humanoid / NPC', guide: 'character',
+		cubes: { simple: [60, 85], standard: [100, 150], hero: [170, 260] },
+		parts: { simple: 14, standard: 22, hero: 32 },
+		forgotten: [
+			[/eye|face|mouth|brow/, 'the face (paint_face)'],
+			[/hair|helmet|hood|hat|horn|crown/, 'hair, hat, hood or helmet'],
+			[/hand|glove|gauntlet|finger/, 'hands'],
+			[/foot|feet|boot|shoe/, 'feet / boots'],
+			[/belt|strap|collar|buckle|button|sash/, 'belt, straps, fastenings'],
+			[/weapon|sword|staff|tool|bag|pack|shield|bow|book|lantern/, 'something held or carried'],
+		],
+	},
+	armor: {
+		label: 'armour set / wearable', guide: 'armor',
+		cubes: { simple: [45, 65], standard: [90, 130], hero: [150, 220] },
+		parts: { simple: 12, standard: 20, hero: 30 },
+		forgotten: [
+			[/trim|rim|edge|border|band|lip/, 'trims / rims on the plate edges'],
+			[/rivet|stud|bolt|buckle|clasp|strap/, 'rivets, buckles, straps'],
+			[/crest|emblem|medallion|gem|sigil|insignia|motif/, 'an emblem or gem: the focal point'],
+			[/pauldron|shoulder/, 'pauldrons (base + cap + lip)'],
+			[/gauntlet|vambrace|bracer|cuff|couter|elbow/, 'elbow, vambrace, cuff'],
+			[/greave|boot|knee|tasset|cuisse/, 'tassets, knees, greaves, boots'],
+		],
+	},
+	weapon: {
+		label: 'weapon / tool / held item', guide: 'weapon',
+		cubes: { simple: [16, 26], standard: [32, 50], hero: [60, 100] },
+		parts: { simple: 6, standard: 10, hero: 16 },
+		forgotten: [
+			[/edge|bevel|fuller|ridge|spine/, 'blade edge and fuller / ridge: a second layer on the blade'],
+			[/guard|cross|collar|ferrule|socket/, 'guard / collar where the parts join'],
+			[/wrap|binding|band/, 'grip wrap bands'],
+			[/pommel|cap|butt|counterweight/, 'pommel / end cap'],
+			[/gem|rune|inlay|emblem|glow|engrav|core/, 'a gem, rune or inlay: the focal point'],
+		],
+	},
+	prop: {
+		label: 'prop / item / furniture / block', guide: 'prop',
+		cubes: { simple: [14, 24], standard: [30, 48], hero: [60, 100] },
+		parts: { simple: 6, standard: 10, hero: 16 },
+		forgotten: [
+			[/trim|rim|frame|edge|band|border|batten/, 'frame / trim / bands'],
+			[/handle|knob|hinge|latch|lock|strap|rivet|nail|bolt|bracket/, 'hardware: hinges, handles, rivets'],
+			[/foot|feet|leg|base|stand|plinth/, 'feet / base'],
+			[/wear|chip|crack|moss|label|rune|stain|glow|core|gem/, 'a story detail: a chip, moss, a label, a glow'],
+		],
+	},
+	mechanism: {
+		label: 'machine / vehicle / mechanism', guide: 'mechanism',
+		cubes: { simple: [40, 60], standard: [80, 120], hero: [140, 220] },
+		parts: { simple: 10, standard: 18, hero: 28 },
+		forgotten: [
+			[/gear|wheel|piston|axle|fan|rotor|lever|track/, 'moving parts on their own bones'],
+			[/pipe|cable|hose|duct|wire/, 'pipes / cables'],
+			[/panel|plate|hatch|vent|grille/, 'panels, vents, hatches'],
+			[/rivet|bolt|flange|bracket/, 'rivets, bolts, brackets'],
+			[/light|lamp|glow|indicator|gauge|dial|core/, 'lights / gauges'],
+		],
+	},
+	building: {
+		label: 'building / structure / scenery', guide: 'prop',
+		cubes: { simple: [40, 60], standard: [80, 120], hero: [140, 220] },
+		parts: { simple: 10, standard: 18, hero: 28 },
+		forgotten: [
+			[/roof|eave|shingle|tile/, 'a roof with eaves / shingles'],
+			[/window|door|arch|shutter/, 'windows, doors, arches'],
+			[/beam|post|pillar|frame|corner/, 'beams / corner posts'],
+			[/step|stair|foundation|base|plinth/, 'foundation / steps'],
+			[/lamp|sign|banner|vine|crate|barrel|chimney/, 'props: a lamp, a sign, vines'],
+		],
+	},
+};
+const KIND_ALIASES = {
+	animal: 'creature', monster: 'creature', mob: 'creature', beast: 'creature', pet: 'creature', boss: 'creature',
+	humanoid: 'character', npc: 'character', player: 'character', person: 'character',
+	armour: 'armor', wearable: 'armor', clothing: 'armor', helmet: 'armor',
+	item: 'prop', furniture: 'prop', block: 'prop', object: 'prop',
+	tool: 'weapon', shield: 'weapon',
+	vehicle: 'mechanism', machine: 'mechanism',
+	structure: 'building', house: 'building', scenery: 'building',
+};
+const LAYER_ALIASES = {
+	mass: 'mass', primary: 'mass', body: 'mass', base: 'mass', core: 'mass', main: 'mass', 1: 'mass',
+	shell: 'shell', secondary: 'shell', layer: 'shell', cover: 'shell', armor: 'shell', overlay: 'shell', 2: 'shell',
+	detail: 'detail', micro: 'detail', tertiary: 'detail', trim: 'detail', accent: 'detail', fringe: 'detail', prop: 'detail', 3: 'detail', 4: 'detail',
+};
+const LAYER_GUESS = [
+	[/eye|tooth|teeth|fang|claw|rivet|stud|buckle|rune|gem|fuller|groove|notch|engrav|trim|tuft|nostril|brow|spike|scar|button|strap|band|tip|toe|ring|glow|rim|lip|star|emblem|crest|whisker|nail|bolt|hinge|latch|stitch|tassel|bead|inlay|wrap|knob|handle|tine|bell|chain/, 'detail'],
+	[/armor|armour|plate|pauldron|mane|ruff|fur|moss|shell|hood|cloak|cape|saddle|collar|belt|boot|glove|bracer|guard|cover|scale|feather|skirt|sleeve|mask|helmet|visor|greave|tasset|frame|panel|roof|wing|hair|sash|tabard|bark|carapace/, 'shell'],
+];
+/** Which tool builds a part best, guessed from its name. */
+const PART_TOOLS = [
+	[/wing/, 'add_wing'],
+	[/hair|bangs|ponytail/, 'add_hair'],
+	[/skirt|cape|cloak|robe|coat_tail|fauld|dress|roof|shade/, 'add_flare'],
+	[/gear|cog/, 'add_gear {mesh_with}'],
+	[/pipe|cable|hose|rail|chain/, 'add_pipe'],
+	[/horn|antler|tail|tentacle|tusk|braid|branch|vine|whip|trunk|feeler|antenna/, 'extrude_chain (one call per side)'],
+	[/hood|helmet|helm$|helm_shell|visor|cage|crate|socket|carapace|lantern|^chest$|^box$/, 'add_hollow_volume'],
+	[/wheel|barrel|pillar|drum|lens|orb|shaft|pole|haft|pot|log|column/, 'add_cylinder'],
+	[/blade|emblem|rune|glyph|sigil|axe_head|insignia|logo|medallion|pattern|marking|limb/, 'voxelize_matrix (draw it as characters)'],
+	[/scale|spike|teeth|tooth|rivet|stud|feather|fringe|tuft|moss|fur|mane|ruff|tassel|rib|link|shingle|spine|plate_row|wrap|nail|bar|post|plank|board|claw/, 'generate_array (on:{cube, face} scatters it over a surface)'],
+];
+
+function planSlug(s) {
+	return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+/** The plan stored on the open project, or null. */
+function currentPlan() {
+	return (typeof Project !== 'undefined' && Project && Project.mcp_plan) ? Project.mcp_plan : null;
+}
+
+/** Per-project workflow memory: which step last ran when. Session-only. */
+function flowState() {
+	if (typeof Project === 'undefined' || !Project) return null;
+	if (!Project.mcp_flow) {
+		Project.mcp_flow = {
+			seq: 0, sig: '', geom: 0, fresh: false,
+			look: -1, look_cubes: 0, check: -1, check_issues: 0, audit: -1,
+			pack: -1, bake: -1, paint: -1, review: -1,
+		};
+		// A project that arrives with cubes and a texture was textured elsewhere:
+		// never steer it back through pack_uv, which would scramble that texture.
+		if (Cube.all.length && Texture.all.length) { Project.mcp_flow.pack = 0; Project.mcp_flow.bake = 0; }
+	}
+	return Project.mcp_flow;
+}
+
+/** A cheap fingerprint of the geometry, so any change (execute_script too) is noticed. */
+function geometrySignature() {
+	let s = 0;
+	const cubes = Cube.all;
+	for (let i = 0; i < cubes.length; i++) {
+		const c = cubes[i];
+		s += c.from[0] * 1.13 + c.from[1] * 2.31 + c.from[2] * 3.07 + c.to[0] * 5.11 + c.to[1] * 7.19 + c.to[2] * 11.3;
+		s += (c.rotation ? c.rotation[0] + c.rotation[1] * 1.7 + c.rotation[2] * 2.9 : 0) + (Number(c.inflate) || 0) * 13.7;
+	}
+	const groups = (typeof Group !== 'undefined' && Group.all) ? Group.all : [];
+	for (let i = 0; i < groups.length; i++) {
+		const r = groups[i].rotation;
+		if (r) s += r[0] * 0.31 + r[1] * 0.57 + r[2] * 0.83;
+	}
+	return cubes.length + ':' + groups.length + ':' + Math.round(s * 100);
+}
+
+/** What kind of thing is in the project when nobody said: names decide. */
+function guessKind() {
+	const names = Cube.all.map((c) => c.name).concat(Group.all.map((g) => g.name)).join(' ').toLowerCase();
+	const hits = (re) => (names.match(re) || []).length;
+	const body = hits(/head|leg|arm|tail|neck|torso|body|wing|paw|hoof|snout|jaw|chest|hips|spine|foot|hand/g);
+	if (/armorhead|armorbody|pauldron|breastplate|greave|gauntlet/.test(names)) return 'armor';
+	if (/blade|hilt|pommel|crossguard|haft|grip|bowstring/.test(names) && body < 6) return 'weapon';
+	if (/gear|piston|axle|engine|wheel/.test(names) && body < 6) return 'mechanism';
+	if (body >= 4) return /arm_|hand|shoulder/.test(names) && !/leg_(upper_|lower_)?(front|back)|front_|hind_|paw|hoof/.test(names) ? 'character' : 'creature';
+	try {
+		const kind = detectRig().kind;
+		if (kind === 'humanoid' || kind === 'biped') return 'character';
+		if (kind && kind !== 'unknown') return 'creature';
+	} catch (e) {}
+	return 'prop';
+}
+
+/** The cube budget in force: the plan's, or a guess from what is in the project. */
+function flowBudget() {
+	const plan = currentPlan();
+	if (plan) return { min: plan.min_cubes, target: plan.target_cubes, label: plan.label, kind: plan.kind, planned: true };
+	const kind = guessKind();
+	const K = MODEL_KINDS[kind];
+	return { min: K.cubes.standard[0], target: K.cubes.standard[1], label: K.label, kind, planned: false };
+}
+
+/** Cubes that count toward the budget: a bevelled block is one, not three. */
+function countedCubes() {
+	let n = 0;
+	const cubes = Cube.all;
+	for (let i = 0; i < cubes.length; i++) if (!/_bevel_[xz]$/.test(cubes[i].name)) n++;
+	return n;
+}
+
+/** Which plan parts have something built for them (matched by name). */
+function planProgress() {
+	const plan = currentPlan();
+	if (!plan || !plan.parts || !plan.parts.length) return null;
+	// Compare whole words: "ear" must not be found inside "body_rear".
+	const names = Cube.all.map((c) => c.name.toLowerCase().split(/[^a-z]+/).filter(Boolean));
+	// "legs" is built by leg_upper_front_right, "teeth" by tooth_3: compare word stems.
+	const IRREGULAR = { teeth: ['teeth', 'tooth'], tooth: ['teeth', 'tooth'], feet: ['feet', 'foot'], foot: ['feet', 'foot'], hooves: ['hoof', 'hoov'], hoof: ['hoof', 'hoov'], leaves: ['leaf', 'leav'], leaf: ['leaf', 'leav'], scarves: ['scarf', 'scarv'], knives: ['knife', 'knive'] };
+	const stems = (t) => {
+		if (IRREGULAR[t]) return IRREGULAR[t];
+		if (t.length > 4 && /(ch|sh|ss|x)es$/.test(t)) return [t.slice(0, -2)];
+		if (t.length > 3 && /[^s]s$/.test(t)) return [t.slice(0, -1)];
+		return [t];
+	};
+	const SIDE = { left: 1, right: 1, l: 1, r: 1, front: 1, back: 1, upper: 1, lower: 1 };
+	const missing = [];
+	let built = 0;
+	plan.parts.forEach((part) => {
+		const tokens = part.name.split('_').filter((t) => t && !/^\d+$/.test(t) && !SIDE[t]).map(stems);
+		const ok = !tokens.length || names.some((words) => tokens.every((alts) => alts.some((t) => words.some((w) => w.startsWith(t)))));
+		if (ok) built++; else missing.push(part.name);
+	});
+	return { total: plan.parts.length, built, missing };
+}
+
+/** The tool that suits a part name. */
+function toolForPart(name) {
+	for (const [re, tool] of PART_TOOLS) if (re.test(name)) return tool;
+	return 'add_cubes (attach + mirror)';
+}
+
+/**
+ * What comes next for this project. Returns { stage, progress, next } worked
+ * out from the geometry, the plan and which steps have run since it last changed.
+ */
+function coachAdvice() {
+	if (typeof Project === 'undefined' || !Project) {
+		return { stage: 'start', progress: 'no project', next: 'new_project {format:"geckolib_model" | "bedrock" | "free", name}. Then plan_model.' };
+	}
+	const f = flowState();
+	const plan = currentPlan();
+	const b = flowBudget();
+	const n = countedCubes();
+	const bevelPieceCount = Cube.all.length - n;
+	const pp = planProgress();
+	const textured = Texture.all.length > 0 && f.bake >= 0;
+	const progress = plan
+		? `${n} cubes${bevelPieceCount ? ' + ' + bevelPieceCount + ' bevel pieces' : ''} (minimum ${b.min}, aim for ${b.target})` + (pp ? `, ${pp.built}/${pp.total} planned parts built` : '')
+		: `${n} cubes, no plan yet`;
+	const missingList = (max) => (pp && pp.missing.length
+		? pp.missing.slice(0, max).map((m) => `${m} [${toolForPart(m).replace(/ .*/, '')}]`).join(', ') + (pp.missing.length > max ? ` (+${pp.missing.length - max} more)` : '')
+		: '');
+
+	// 1. No plan yet on a model that is being started.
+	if (!plan && n < b.min && (f.fresh || n < 12)) {
+		return {
+			stage: 'plan', progress,
+			next: 'PLAN FIRST: plan_model {subject, kind:"creature"|"character"|"armor"|"weapon"|"prop"|"mechanism"|"building", parts:[{name, layer:"mass"|"shell"|"detail"}, ...], materials:{name:"#hex"}, motifs:[...]}. It returns the playbook and the cube budget for this subject. Models built without it come out as a handful of boxes.',
+		};
+	}
+	// 2. Geometry exists but nobody has looked at it.
+	const unseen = Cube.all.length - (f.look >= 0 ? f.look_cubes : 0);
+	if (n >= 12 && !textured && (f.look < 0 || (unseen >= 45 && f.look < f.geom))) {
+		return {
+			stage: 'look', progress,
+			next: `LOOK NOW: screenshot_views. ${f.look < 0 ? 'You have not seen this model yet' : unseen + ' cubes were added since you last looked'} — check the proportions and the silhouette before adding more, while fixing is cheap (edit_element moves / resizes a part).`,
+		};
+	}
+	// 3. Under the minimum, or planned parts still missing: keep building.
+	if (!textured && (n < b.min || (pp && pp.missing.length > Math.max(1, pp.total * 0.15)))) {
+		let next;
+		if (pp && pp.missing.length) next = `KEEP BUILDING. Planned parts with no cube named after them yet: ${missingList(8)}.`;
+		else next = `KEEP BUILDING: ${b.min - n} more cube(s) to the minimum, ${b.target - n} to the target. Add the second layer (plates, fur, trims standing 0.3-0.8 proud) and small details on every big face; bevel_cubes un-boxes the big masses.`;
+		if (n < b.min) next += ` (${n}/${b.min} cubes — texturing is refused under the minimum.)`;
+		return { stage: 'build', progress, next };
+	}
+	// 4. Geometry changed since the last check.
+	if (f.check < f.geom && !textured) {
+		return { stage: 'check', progress, next: 'CHECK: check_model — it lists floating parts, z-fighting, hidden cubes and left/right mistakes. Fix what it lists.' + (n < b.target ? ` (You are at ${n} of the ${b.target}-cube target: more detail still helps.)` : '') };
+	}
+	if (f.look < f.geom && !textured) {
+		return { stage: 'look', progress, next: 'LOOK: screenshot_views (close-ups included). Name the 3 weakest spots (a bare flat face, a boxy silhouette, a part that floats or looks wrong) and fix them — then look again.' };
+	}
+	if (f.audit < 0 && !textured) {
+		return { stage: 'audit', progress, next: 'GATE: audit_complexity — it finds monolithic boxes and bare slabs. Fix what it reports, then texture.' };
+	}
+	// 5. Texturing.
+	const palette = Project.mcp_palette ? Object.keys(Project.mcp_palette) : [];
+	if (!textured) {
+		if (!palette.length) return { stage: 'texture', progress, next: 'PALETTE: make_palette {colors:{<material>:"#hex", ...}} (4-7 named colours), so texturing uses "$name" instead of guessed hex.' };
+		if (f.pack < f.geom) return { stage: 'texture', progress, next: 'TEXTURE 1/3: pack_uv (every cube needs its own pixels).' };
+		if (!Texture.all.length) return { stage: 'texture', progress, next: `TEXTURE 2/3: create_texture {name:"${planSlug(Project.name) || 'texture'}"} (it takes the size pack_uv chose).` };
+		return {
+			stage: 'texture', progress,
+			next: `TEXTURE 3/3: detail_cubes {materials:[{match:"<regex on cube names>", material:"<fur|skin|cloth|leather|metal|gold|wood|stone|bone|scales|foliage|hair|emissive>", color:"$<palette key>"}, ...]} — one rule per part group, specific rules first. Palette keys: ${palette.map((k) => '$' + k).join(', ')}. Part groups: ${nameStems(Cube.all.map((c) => c.name)).slice(0, 18).join(', ')}.`,
+		};
+	}
+	if (f.pack < f.geom) return { stage: 'retexture', progress, next: 'The geometry changed after texturing: pack_uv, then detail_cubes again (same rules). Painted faces and markings are re-applied automatically.' };
+	if (f.bake < f.pack) return { stage: 'retexture', progress, next: 'UVs were re-packed: run detail_cubes again (same rules) so the texture matches them.' };
+	const alive = b.kind === 'creature' || b.kind === 'character';
+	const hasEyes = Cube.all.some((c) => /eye/i.test(c.name));
+	if (alive && f.paint < 0 && !hasEyes) {
+		return { stage: 'face', progress, next: `FACE: it has no eyes. paint_face {cube:"head", style:"${b.kind === 'creature' ? 'beady' : 'anime'}"} — or add small eye cubes with attach. Then paint_faces for markings (stripes, scars, runes).` };
+	}
+	if (f.look < f.bake) {
+		return { stage: 'final_look', progress, next: 'LOOK AT THE TEXTURE: screenshot_views. Do the materials read apart? Is anything still grey or one flat colour? Fix the detail_cubes rules or paint_faces the missing marks, then look again.' };
+	}
+	if (f.review < f.bake) {
+		if ((f.saved || -1) > f.bake && f.saved >= f.geom) {
+			return { stage: 'unreviewed', progress, next: 'Saved, but NOT reviewed by the user. In your summary say so, list what the checks found and what you are unsure about — do not call it finished or perfect. (request_review asks the user.)' };
+		}
+		return { stage: 'review', progress, next: 'REVIEW: request_review {question} — the user decides whether it is done. If nobody is there to answer, save_project and say which checks passed and what you are unsure about.' };
+	}
+	return { stage: 'done', progress, next: 'Reviewed. save_project / export_project — or animate: check_rig, then generate_animation.' };
+}
+
+/** Tools whose result carries the coach's `progress` and `next`. */
+const COACHED = {
+	get_status: 1, new_project: 1, load_project: 1, plan_model: 1, get_guide: 1,
+	add_group: 1, add_groups: 1, add_cube: 1, add_cubes: 1, create_rig: 1,
+	voxelize_matrix: 1, add_hollow_volume: 1, generate_array: 1, extrude_chain: 1, add_wing: 1,
+	add_cylinder: 1, add_gear: 1, add_pipe: 1, add_flare: 1, add_hair: 1, add_plane: 1, add_mesh: 1, add_meshes: 1,
+	bevel_cubes: 1, mirror_element: 1, edit_element: 1, delete_element: 1, fix_z_fighting: 1,
+	check_model: 1, audit_complexity: 1, check_sides: 1, measure_model: 1,
+	make_palette: 1, pack_uv: 1, create_texture: 1, detail_cubes: 1, paint_face: 1, paint_faces: 1, paint_texture: 1,
+	export_project: 1, export_model: 1,
+	screenshot: 1, screenshot_views: 1, inspect_model: 1, compare_reference: 1,
+	request_review: 1, wait_review: 1, save_project: 1, execute_script: 1,
+};
+
+/** Record what a call did, then attach the next step to its result. */
+function coachAfter(action, params, result) {
+	try {
+		if (typeof Project === 'undefined' || !Project) {
+			if (COACHED[action] && result && typeof result === 'object' && !Array.isArray(result)) {
+				const a = coachAdvice();
+				result.next = a.next;
+			}
+			return result;
+		}
+		const f = flowState();
+		f.seq++;
+		if (action === 'new_project') { f.fresh = true; }
+		const sig = geometrySignature();
+		if (sig !== f.sig) { f.sig = sig; f.geom = f.seq; }
+		const n = Cube.all.length;
+		if (BUILDERS[action] && f.pending_build) {
+			if (f.pending_build.key) f.last_build = { key: f.pending_build.key, sig, created: n - f.pending_build.before };
+			// In an animated format a cube outside every bone does not move with the model.
+			const loose = Cube.all.filter((c) => !c.parent || c.parent === 'root');
+			const added = loose.length - f.pending_build.loose;
+			if (added > 0 && Format && Format.animation_mode && Group.all.length && result && typeof result === 'object' && !Array.isArray(result)) {
+				const names = loose.slice(-added).map((c) => c.name);
+				result.no_bone = `${added} new cube(s) are in NO bone (${names.slice(0, 4).join(', ')}${added > 4 ? ', ...' : ''}), so they will not move with the model when it is animated. Pass parent:"<bone>" to this tool (bones: ${Group.all.slice(0, 10).map((g) => g.name).join(', ')}${Group.all.length > 10 ? ', ...' : ''}), or fix these with edit_element {element, parent}.`;
+			}
+			f.pending_build = null;
+		}
+		switch (action) {
+			case 'screenshot': case 'screenshot_views': case 'inspect_model': case 'compare_reference':
+				f.look = f.seq; f.look_cubes = n; break;
+			// Only an explicit approval ends the job; "needs changes" and a timeout do not.
+			case 'request_review':
+				f.look = f.seq; f.look_cubes = n;
+				if (result && result.approved === true) f.review = f.seq;
+				break;
+			case 'wait_review': if (result && result.approved === true) f.review = f.seq; break;
+			case 'check_model': f.check = f.seq; f.check_issues = (result && result.geometry_issues) || 0; break;
+			case 'audit_complexity': f.audit = f.seq; break;
+			case 'pack_uv': f.pack = f.seq; break;
+			case 'save_project': case 'export_project': case 'export_model': f.saved = f.seq; break;
+			case 'detail_cubes': f.bake = f.seq; break;
+			case 'paint_face': case 'paint_faces': f.paint = f.seq; break;
+			case 'paint_texture': case 'import_texture': case 'apply_texture': case 'create_vfx_texture':
+				if (Texture.all.length && f.bake < 0 && n > 0) { f.bake = f.seq; f.pack = f.seq; }
+				break;
+			case 'execute_script':
+				if (Texture.all.length && f.bake < 0 && n > 0 && /texture|canvas|\.uv\b|getContext/i.test(String(params && params.code))) { f.bake = f.seq; f.pack = f.seq; }
+				break;
+		}
+		if (LOOKS[action]) f.look_fail = 0;
+		if (!COACHED[action] || !result || typeof result !== 'object' || Array.isArray(result)) return result;
+		if (params && params.coach === false) return result;
+		const guided = f.fresh || !!currentPlan();
+		const a = guided ? coachAdvice() : { progress: undefined, next: undefined };
+		if (LOOKS[action] || action === 'save_project' || action === 'wait_review') {
+			const problems = modelProblems();
+			if (problems.length) {
+				result.problems = problems;
+				a.next = `FIX FIRST — the model is NOT fine yet, ${problems.length} kind(s) of problem listed in "problems" (a still picture does not show them). Fix them, then check_model must report 0 geometry issues.` + (a.next ? ' After that: ' + a.next : '');
+			}
+		}
+		// A project that was opened, not started here, and has no plan: the user is
+		// changing something in their own model. Say what is wrong, push no workflow.
+		if (!guided) {
+			if (a.next) { if (result.next !== undefined) result.tip = result.next; result.next = a.next; }
+			return result;
+		}
+		// A check that found problems: fixing them is the next step, whatever the stage.
+		if (action === 'check_model' && result.geometry_issues > 0) {
+			a.next = `FIX the ${result.geometry_issues} geometry issue(s) listed above (see hints), then check_model again. After that: ` + a.next;
+		}
+		if ((action === 'request_review' || action === 'wait_review') && result.verdict === 'changes_requested') {
+			a.next = 'The user asked for CHANGES: do exactly what their comment says, then request_review again.';
+		}
+		if (action === 'detail_cubes' && result.unmatched_cubes > 0) {
+			a.next = `ADD RULES: ${result.unmatched_cubes} cube(s) matched no material rule (${(result.unmatched_examples || []).slice(0, 8).join(', ')}). Run detail_cubes again with your rules plus one per group (see suggested_rules). After that: ` + a.next;
+		}
+		if (action === 'audit_complexity' && result.ready_for_texturing === false) {
+			a.next = 'FIX what the audit lists (issues[].hint says how), then audit_complexity again. After that: ' + a.next;
+		}
+		if (result.next !== undefined && result.next !== a.next) { result.tip = result.next; delete result.next; }
+		result.progress = a.progress;
+		result.next = a.next;
+	} catch (e) { /* the coach must never break a tool call */ }
+	return result;
+}
+
+/**
+ * What is objectively wrong with the geometry right now, as short lines. It
+ * rides on every look (screenshot, inspect, review, save), because "I rotated
+ * it and it looks fine" is how flickering faces and floating parts get shipped:
+ * a z-fight is invisible in a still picture, and a 147-cube result buries it.
+ */
+function modelProblems() {
+	const out = [];
+	try {
+		if (typeof Cube === 'undefined' || !Cube.all.length || Cube.all.length > 700) return out;
+		const z = findZFighting({ limit: 200 });
+		if (z.length) {
+			const ex = z.slice(0, 4).map((pr) => `${pr.a.cube.name} / ${pr.b.cube.name}`).join('; ');
+			out.push(`${z.length} pair(s) of faces share a plane and will FLICKER (z-fighting): ${ex}${z.length > 4 ? '; ...' : ''}. Fix: fix_z_fighting.`);
+		}
+		const fl = findFloatingParts();
+		if (fl.length) {
+			const ex = fl.slice(0, 4).map((x) => `${x.cubes[0]}${x.cube_count > 1 ? ' (+' + (x.cube_count - 1) + ')' : ''} ${x.gap_to_main_body} away`).join('; ');
+			out.push(`${fl.length} part(s) FLOAT, touching nothing: ${ex}. Fix: edit_element {offset} to move them onto the body, or rebuild them with attach.`);
+		}
+		const hid = findHiddenCubes(50);
+		if (hid && hid.length) {
+			out.push(`${hid.length} cube(s) are completely buried inside others and never visible: ${hid.slice(0, 4).map((h) => `${h.a.cube.name} (inside ${h.b.cube.name})`).join(', ')}. Move them out to the surface or delete them.`);
+		}
+	} catch (e) { /* a health check must never break the call */ }
+	return out;
+}
+
+/** Tools that add geometry. */
+const BUILDERS = {
+	add_cube: 1, add_cubes: 1, voxelize_matrix: 1, add_hollow_volume: 1, generate_array: 1, extrude_chain: 1,
+	add_wing: 1, add_cylinder: 1, add_gear: 1, add_pipe: 1, add_flare: 1, add_hair: 1, add_plane: 1, add_mesh: 1, add_meshes: 1,
+};
+const LOOKS = { screenshot: 1, screenshot_views: 1, inspect_model: 1, compare_reference: 1, request_review: 1 };
+/** Most cubes one add_cubes call may create, and most that may pile up unseen. */
+const PASS_LIMIT = 60;
+const UNSEEN_LIMIT = 80;
+
+/**
+ * Build in passes, look between them. A whole model written in one call is
+ * built blind: every proportion is a guess that nothing checked, and one wrong
+ * guess (a neck too long, legs in the wrong place) is baked into 100 cubes
+ * placed relative to it. Runs before the handler.
+ */
+function buildGate(action, p) {
+	if (!BUILDERS[action] || typeof Project === 'undefined' || !Project) return;
+	if (p && (p.force === true || p.force === 'true')) return;
+	const f = flowState();
+	// The very same call again (a retry after a slow answer, a copy-paste) would put
+	// an identical set of cubes exactly on top of the first: invisible, and every
+	// face of it z-fights. Refused while the first set is still there.
+	let key = '';
+	try { key = action + ':' + JSON.stringify(p || {}); } catch (e) { key = ''; }
+	if (key && f.last_build && f.last_build.key === key && f.last_build.sig === geometrySignature() && f.last_build.created > 0) {
+		throw new Error(
+			`${action} refused: this exact call already ran and created ${f.last_build.created} cube(s) — they are in the model now. ` +
+			`Running it again would stack identical copies on top of them. Go on to the next step; to really add more, change the name / position / seed (or pass force:true).`
+		);
+	}
+	f.pending_build = { key, before: Cube.all.length, loose: Cube.all.filter((c) => !c.parent || c.parent === 'root').length };
+	if (!f.fresh) return;
+	const n = Cube.all.length;
+	if (action === 'add_cubes') {
+		const list = toList(maybeParse(p.cubes)).map(maybeParse);
+		const count = list.reduce((s, c) => s + (c && c.mirror ? 2 : 1), 0);
+		if (count > PASS_LIMIT) {
+			throw new Error(
+				`add_cubes refused: ${count} cubes in one call is a whole model built blind. Build in PASSES of at most ${PASS_LIMIT} cubes and look between them: ` +
+				`pass 1 = the main masses (body, head, limbs: ${Math.min(40, Math.round(count / 3))} or so) -> screenshot_views -> fix proportions; ` +
+				`pass 2 = the second layer (plates, fur, cloth) -> screenshot_views; pass 3 = small details -> check_model. ` +
+				`Send only the first pass now. Nothing was created.`
+			);
+		}
+	}
+	const unseen = n - (f.look >= 0 ? f.look_cubes : 0);
+	if (unseen >= UNSEEN_LIMIT && f.look < f.geom) {
+		throw new Error(
+			`${action} refused: ${unseen} cubes have been added since you last LOOKED at the model${f.look < 0 ? ' (you have never looked at it)' : ''}. ` +
+			`Call screenshot_views now, fix what is wrong (its result lists z-fighting and floating parts), then continue building. Nothing was created.`
+		);
+	}
+}
+
+/**
+ * Texturing a blockout wastes the whole pass and hides the real problem, and a
+ * model that was never looked at is textured blind. Both are refused once,
+ * loudly, with the way out.
+ */
+function texturingGate(p, what) {
+	if (!Project || !p || p.force === true || p.force === 'true') return;
+	if (p.cubes && p.cubes !== 'all') return; // touching up a few cubes
+	const f = flowState();
+	if (!f.fresh) return; // only models started in this session; a loaded project is the user's
+	const b = flowBudget();
+	const n = countedCubes();
+	const pp = planProgress();
+	if (!currentPlan() && n < b.min) {
+		throw new Error(`${what} refused: this model has no plan and only ${n} cubes. Call plan_model {subject, kind, parts, materials} first — it sets the cube budget and returns the playbook — then build the parts. (A deliberately tiny model: pass force:true.)`);
+	}
+	if (n < b.min) {
+		const miss = pp && pp.missing.length ? ` Planned parts not built yet: ${pp.missing.slice(0, 10).join(', ')}.` : '';
+		throw new Error(`${what} refused: ${n} cubes is still a blockout of a ${b.label} (minimum ${b.min}, aim for ${b.target}). Texturing it now wastes the pass.${miss} Add the second layer and the small details, then texture. (If the user asked for a deliberately simple low-poly model: pass force:true.)`);
+	}
+	if (f.look < 0) {
+		throw new Error(`${what} refused: you have not LOOKED at this model yet. Call screenshot_views first, fix what looks wrong (proportions, floating parts, bare flat faces), then texture. (force:true overrides.)`);
+	}
+}
+
+/**
+ * Group cube names by their stem ("antler_tine2_left" -> "antler_tine") with a
+ * count, biggest group first: what a caller needs to write material rules.
+ */
+function nameStems(names) {
+	const counts = new Map();
+	names.forEach((n) => {
+		const stem = String(n).toLowerCase()
+			.replace(/_(left|right|l|r|front|back|top|bottom|north|south|east|west|up|down)(?=_|$)/g, '')
+			.replace(/[_\s]*\d+(?=_|$)/g, '')
+			.replace(/_(seg|bevel_[xz]|tip|base)$/g, '')
+			.replace(/^_+|_+$/g, '') || String(n).toLowerCase();
+		counts.set(stem, (counts.get(stem) || 0) + 1);
+	});
+	return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).map(([stem, n]) => (n > 1 ? `${stem} (${n})` : stem));
+}
+
+// ---- painted markings survive a re-bake ---------------------------------------
+// detail_cubes recomputes every pixel, so anything painted after the previous
+// bake (a face, runes, scars) would be lost each time the geometry changes and
+// the texture is baked again. Every paint_face / paint_faces call is logged on
+// the project and replayed after the next bake.
+function paintLog() {
+	if (typeof Project === 'undefined' || !Project) return [];
+	if (!Array.isArray(Project.mcp_paint_log)) Project.mcp_paint_log = [];
+	return Project.mcp_paint_log;
+}
+function rememberPaint(action, key, params, replace) {
+	try {
+		const log = paintLog();
+		if (replace) for (let i = log.length - 1; i >= 0; i--) if (log[i].key === key) log.splice(i, 1);
+		log.push({ action, key, params: JSON.parse(JSON.stringify(params)) });
+		if (log.length > 400) log.splice(0, log.length - 400);
+	} catch (e) {}
+}
+/** Re-apply logged paint on the given cubes; entries for cubes that are gone are dropped. */
+function replayPaint(cubes) {
+	const log = paintLog();
+	const names = new Set((cubes || Cube.all).map((c) => c.name));
+	let repainted = 0;
+	for (let i = 0; i < log.length; i++) {
+		const e = log[i];
+		const cubeName = e.params && e.params.cube;
+		const cube = cubeName ? findElement(cubeName) : null;
+		if (!cube || !(cube instanceof Cube)) { log.splice(i--, 1); continue; }
+		if (!names.has(cube.name)) continue;
+		try {
+			if (e.action === 'paint_face') commands.paint_face(Object.assign({}, e.params, { _replay: true }));
+			else commands.paint_faces({ faces: [e.params], _replay: true });
+			repainted++;
+		} catch (err) { log.splice(i--, 1); }
+	}
+	return { repainted };
+}
+
 const commands = {
 
 	// ---- status & info ----------------------------------------------------
@@ -6233,6 +7430,115 @@ const commands = {
 			status.pending_user_requests = G.pending.length;
 		}
 		return status;
+	},
+
+	/**
+	 * Write the model down before building it: what it is, the parts it is made
+	 * of (by layer), its materials and its motifs. The plan sets the cube
+	 * budget, stores the palette, returns the playbook for that kind of model,
+	 * and is what `progress` in later results is measured against.
+	 */
+	plan_model(p) {
+		requireProject();
+		p = p || {};
+		const subject = String(p.subject || p.name || '').trim();
+		if (!subject) throw new Error('subject is required: what you are building, in a few words ("forest spirit stag", "rusty battle axe").');
+		let kind = planSlug(p.kind);
+		kind = KIND_ALIASES[kind] || kind;
+		const K = MODEL_KINDS[kind];
+		if (!K) throw new Error(`kind is required, one of: ${Object.keys(MODEL_KINDS).join(', ')}. (creature = any animal / monster; character = humanoid; armor = wearable set; weapon = held item; prop = item / furniture / block.)`);
+		let detail = planSlug(p.detail || 'standard');
+		if (detail === 'low' || detail === 'lowpoly' || detail === 'basic') detail = 'simple';
+		if (detail === 'high' || detail === 'detailed' || detail === 'boss') detail = 'hero';
+		if (!K.cubes[detail]) detail = 'standard';
+
+		const seen = new Set();
+		const parts = [];
+		toList(maybeParse(p.parts)).map(maybeParse).forEach((raw) => {
+			let name = '', layer = '', note = '';
+			if (typeof raw === 'string') {
+				const m = /^([^:(—]+?)\s*(?:\(([^)]*)\))?\s*(?:[:—]\s*(.*))?$/.exec(raw.trim());
+				name = m ? m[1] : raw; layer = m && m[2] ? m[2] : ''; note = m && m[3] ? m[3] : '';
+			} else if (raw && typeof raw === 'object') {
+				name = raw.name || raw.part || raw.id || '';
+				layer = raw.layer || raw.level || '';
+				note = raw.note || raw.shape || raw.how || raw.description || '';
+			}
+			name = planSlug(name);
+			if (!name || seen.has(name)) return;
+			seen.add(name);
+			let lay = LAYER_ALIASES[planSlug(layer)] || null;
+			if (!lay) { lay = 'mass'; for (const [re, l] of LAYER_GUESS) if (re.test(name)) { lay = l; break; } }
+			parts.push({ name, layer: lay, note: String(note).slice(0, 120) });
+		});
+
+		const minParts = K.parts[detail];
+		const [minCubes, targetCubes] = K.cubes[detail];
+		const allNames = parts.map((x) => x.name).join(' ');
+		const forgotten = K.forgotten.filter(([re]) => !re.test(allNames)).map(([, label]) => label);
+		if (parts.length < minParts) {
+			throw new Error(
+				`Plan too thin: ${parts.length} part(s) listed, a ${detail} ${K.label} needs at least ${minParts}. ` +
+				`A part is one nameable thing you will build (2-8 cubes each): parts:[{name:"muzzle", layer:"mass"}, {name:"chest_ruff", layer:"shell"}, {name:"hoof_split", layer:"detail"}, ...]. ` +
+				`Layers: mass = the body shapes, shell = what sits ON them (plates, fur, cloth, moss), detail = small things (eyes, claws, rivets, trims, runes). ` +
+				(forgotten.length ? `Not in your list yet: ${forgotten.join('; ')}. ` : '') +
+				`Call plan_model again with the fuller list.`
+			);
+		}
+		const nonMass = parts.filter((x) => x.layer !== 'mass').length;
+		if (nonMass < Math.ceil(parts.length * 0.4)) {
+			throw new Error(
+				`Plan is all blockout: ${parts.length - nonMass} of ${parts.length} parts are primary masses. At least 40% must be layer "shell" (what sits ON the body: plates, fur, cloth, moss, trims) or "detail" (eyes, claws, teeth, rivets, buckles, runes, tufts) — those are what stop a model reading as boxes. ` +
+				(forgotten.length ? `Ideas for this kind: ${forgotten.join('; ')}. ` : '') + 'Call plan_model again.'
+			);
+		}
+
+		const motifs = toList(maybeParse(p.motifs)).map((m) => String(m).trim()).filter(Boolean).slice(0, 6);
+		const materials = maybeParse(p.materials || p.colors);
+		let paletteKeys = [];
+		if (materials && typeof materials === 'object' && !Array.isArray(materials)) {
+			const entries = [];
+			Object.keys(materials).forEach((k) => {
+				try { entries.push(buildPaletteEntry(hexToRgb(materials[k]), { key: slugKey(k) })); } catch (e) { /* skip a colour that does not parse */ }
+			});
+			if (entries.length) { storePalette(entries, planSlug(subject)); paletteKeys = entries.map((e) => e.key); }
+		}
+
+		Project.mcp_plan = {
+			subject, kind, detail, label: K.label,
+			min_cubes: minCubes, target_cubes: targetCubes,
+			parts, motifs, concept: p.concept ? String(p.concept).slice(0, 300) : undefined,
+		};
+		const f = flowState();
+		if (!Cube.all.length) f.fresh = true;
+
+		const improve = [];
+		if (forgotten.length) improve.push(`Usually part of a ${K.label} and not in your list: ${forgotten.join('; ')}. Add them as you build.`);
+		if (motifs.length < 2) improve.push('No motifs given. Pick 1-2 signature ideas and repeat each in 3+ places (a crescent on helmet, chest and belt; moss on back, shoulders and antlers) — repetition is what makes a model look designed.');
+		if (paletteKeys.length < 3) improve.push('Fewer than 3 materials: pass materials:{coat:"#7a5a3c", belly:"#c9b08a", horn:"#d8cfb8", glow:"#7ff3ff"} (or call make_palette) so texturing has named colours.');
+		const alreadyBuilt = Cube.all.length;
+		const res = {
+			accepted: true, subject, kind, detail,
+			budget: {
+				minimum_cubes: minCubes, target_cubes: targetCubes,
+				note: `Texturing is refused under ${minCubes} cubes. ${minCubes} is the floor, not the goal — build to about ${targetCubes}. ${parts.length} parts at 3-8 cubes each gets you there.`,
+			},
+			parts: parts.map((x) => ({ name: x.name, layer: x.layer, build_with: toolForPart(x.name) })),
+			naming_rule: 'Name every cube after its plan part (antler_right_2, moss_tuft_5, pauldron_cap_left). Progress is tracked by name and the texture rules match on names. Sides are spelled _left / _right (never _l / _r), and mirror:true adds them for you.',
+			palette: paletteKeys.length ? paletteKeys.map((k) => '$' + k) : undefined,
+			improve: improve.length ? improve : undefined,
+			build_order: [
+				'1. Skeleton / base: create_rig or add_groups (bones on the joints).',
+				'2. Layer "mass" parts — then screenshot_views and fix the proportions.',
+				'3. Layer "shell" parts, 0.3-0.8 proud of the masses.',
+				'4. Layer "detail" parts. bevel_cubes on the big masses.',
+				'5. check_model -> fix -> audit_complexity -> screenshot_views.',
+				'6. pack_uv -> create_texture -> detail_cubes -> paint_face / paint_faces -> screenshot_views.',
+			],
+			playbook: GUIDES[K.guide],
+		};
+		if (alreadyBuilt) res.note = `${alreadyBuilt} cubes already exist; the plan applies from here.`;
+		return res;
 	},
 
 	list_formats() {
@@ -6453,7 +7759,14 @@ const commands = {
 					const to = num3(spec.to, [from[0] + 1, from[1] + 1, from[2] + 1]);
 					assertSide(sideNameFor(spec.name || 'cube', spec.side), spec.side, (from[si] + to[si]) / 2, 'cube');
 				});
-				buildCubesFromSpecs(specs, created).forEach((c) => cubes.push(c));
+				buildCubesFromSpecs(specs, created).forEach((c, k) => {
+					cubes.push(c);
+					const want = specs[k] && specs[k].bevel;
+					if (want) {
+						const bv = bevelCube(c, want === true || want === 'true' ? 0 : Number(want));
+						if (bv) bv.pieces.forEach((x) => { created[x.name] = x; cubes.push(x); });
+					}
+				});
 			}
 		} catch (e) {
 			// Leave nothing half-built behind.
@@ -6471,7 +7784,18 @@ const commands = {
 			if (warnings.length) res.warning = warnings[0];
 			return reportZFighting(res, cubes, fix, p);
 		}
-		const res = { created: cubes.length, cubes: cubes.map(serializeElement) };
+		// A batch answers with one short line per cube. The full record (uuid, every
+		// face's UV) of 60+ cubes overflows a client's result limit, and a client
+		// that sees "result too large" cannot tell that the cubes were created.
+		const brief = (c) => {
+			const o = { name: c.name, from: c.from.map(R3), to: c.to.map(R3) };
+			if ((c.rotation || []).some((v) => Math.abs(v) > 0.001)) o.rotation = c.rotation.map(R3);
+			if (c.parent && c.parent !== 'root') o.parent = c.parent.name;
+			return o;
+		};
+		const res = { created: cubes.length, total_cubes: Cube.all.length };
+		if (p.verbose === true || p.verbose === 'true') res.cubes = cubes.map(serializeElement);
+		else res.cubes = cubes.map(brief);
 		if (warnings.length) res.warnings = warnings;
 		return reportZFighting(res, cubes, fix, p);
 	},
@@ -6737,6 +8061,7 @@ const commands = {
 		}
 		const size0 = numN(sizeIn, 3, [1, 1, 1]);
 		if (size0.some((v) => v <= 0)) throw new Error(`element_size must be positive on every axis (got ${size0.join(', ')}).`);
+		if (p.on) return arrayOnFace(p, size0);
 
 		const rand = makeRandom(p.seed);
 		const jitter = numN(maybeParse(p.jitter), 3, [0, 0, 0]);
@@ -6940,8 +8265,33 @@ const commands = {
 		const cross = gi === 1 ? [0, 2] : gi === 0 ? [2, 1] : [0, 1];
 
 		const parent = resolveParent(p.parent);
-		const name = sideNameFor(p.name || 'chain', p.side);
-		if (p.side) assertSide(name, p.side, base[o.side_index], 'chain');
+		// mirror:true builds the twin on the other side in the same call, so a pair of
+		// horns cannot come out bent the same way or one of them inward.
+		const wantMirror = p.mirror === true || p.mirror === 'true';
+		let chainSide = p.side;
+		if (wantMirror && !chainSide) {
+			chainSide = sideFromName(p.name || '') || sideOfCoord(base[o.side_index], 0.01);
+			if (chainSide === 'center') throw new Error(`mirror:true needs base_origin off the centre line (it is at ${o.right_axis[1]}=${R3(base[o.side_index])}). Put it on one side; the twin is built on the other.`);
+		}
+		const name = sideNameFor(p.name || 'chain', chainSide);
+		if (chainSide) assertSide(name, chainSide, base[o.side_index], 'chain');
+
+		// branches: tines / twigs / thorns growing off the chain.
+		const br = maybeParse(p.branches);
+		let branchPlan = null;
+		if (br && (typeof br === 'object' || typeof br === 'number')) {
+			const cfg = typeof br === 'number' ? { count: br } : br;
+			const count = Math.max(0, Math.min(segments, Math.round(numOr(cfg.count, Math.min(3, Math.max(1, segments - 1))))));
+			if (count > 0) {
+				branchPlan = {
+					count,
+					length: numOr(cfg.length, segLen * 0.9),
+					angle: Math.max(5, Math.min(120, numOr(cfg.angle, 45))),
+					toward: String(cfg.toward || 'alternate').toLowerCase(),
+					thickness: Math.max(0.2, Math.min(1.5, numOr(cfg.thickness, 0.7))),
+				};
+			}
+		}
 
 		// Segment sizes and lengths up front, so a bad taper fails before any
 		// geometry exists.
@@ -7015,6 +8365,52 @@ const commands = {
 				}));
 			}
 		}
+		// Branches: each is a short tapering spur (a base piece and a thinner tip)
+		// leaning away from the chain at the end of one of its segments.
+		const branchNames = [];
+		if (branchPlan) {
+			const sideSign = base[o.side_index] < -0.01 ? -1 : 1;
+			const outVec = [0, 0, 0]; outVec[o.side_index] = sideSign * (o.right_vec[o.side_index] >= 0 ? 1 : -1);
+			const LEAN = { forward: o.front_vec, back: o.back_vec, up: [0, 1, 0], down: [0, -1, 0], out: outVec, in: outVec.map((v) => -v) };
+			const cycle = branchPlan.toward === 'alternate' ? ['forward', 'out'] : [LEAN[branchPlan.toward] ? branchPlan.toward : 'forward'];
+			const usable = Math.max(1, segments - 1); // the last segment is the tip of the chain itself
+			for (let k = 0; k < branchPlan.count; k++) {
+				const i = Math.min(segments - 1, Math.round(((k + 0.5) / branchPlan.count) * usable - 0.5 + (segments > branchPlan.count ? 0 : 0)));
+				const seg = plan[i];
+				let lean = LEAN[cycle[k % cycle.length]];
+				if (Math.abs(lean[gi]) > 0.5) lean = gi === 1 ? o.front_vec : [0, 1, 0]; // cannot lean along the chain itself
+				// Rotating `grow` about (grow x lean) by +angle swings it toward `lean`.
+				const axisVec = [grow[1] * lean[2] - grow[2] * lean[1], grow[2] * lean[0] - grow[0] * lean[2], grow[0] * lean[1] - grow[1] * lean[0]];
+				const tilt = axisVec.map((v) => v * branchPlan.angle);
+				const start = createBones ? bones[i].origin.slice() : joints[i].slice();
+				const at = 0.75 * seg.len;
+				const w = Math.max(0.3, Math.min(seg.w, seg.d) * branchPlan.thickness);
+				const mk = (suffix, a0, a1, width) => {
+					// Built in the segment's own (unrotated) frame, pivot where the spur leaves the chain.
+					const pivot = start.slice(); pivot[gi] += grow[gi] * at;
+					const from = pivot.slice(), to = pivot.slice();
+					const lo = pivot[gi] + grow[gi] * a0, hi = pivot[gi] + grow[gi] * a1;
+					from[gi] = Math.min(lo, hi); to[gi] = Math.max(lo, hi);
+					cross.forEach((axis) => { from[axis] = pivot[axis] - width / 2; to[axis] = pivot[axis] + width / 2; });
+					let rotation = tilt, origin = pivot;
+					if (!createBones) {
+						// No bone to inherit the bend from: bake segment rotation x tilt, about the real joint.
+						rotation = matToEuler(matMul(rotations[i], eulerToMat(tilt)));
+						const off = matApply(rotations[i], grow.map((g) => g * at));
+						const real = [joints[i][0] + off[0], joints[i][1] + off[1], joints[i][2] + off[2]];
+						const d = [real[0] - pivot[0], real[1] - pivot[1], real[2] - pivot[2]];
+						for (let a = 0; a < 3; a++) { from[a] += d[a]; to[a] += d[a]; }
+						origin = real;
+					}
+					const cube = createCubeIn(createBones ? bones[i] : parent, {
+						name: `${name}_tine${k + 1}${suffix}`, from: from.map(R3), to: to.map(R3), origin: origin.map(R3), rotation: rotation.map(R3),
+					});
+					cubes.push(cube); branchNames.push(cube.name);
+				};
+				mk('', -0.15 * branchPlan.length, 0.62 * branchPlan.length, w);
+				mk('_tip', 0.55 * branchPlan.length, branchPlan.length, Math.max(0.25, w * 0.6));
+			}
+		}
 		Undo.finishEdit('MCP: extrude chain');
 		Canvas.updateAll();
 
@@ -7034,8 +8430,48 @@ const commands = {
 		if (!createBones && Format && Format.animation_mode) {
 			res.warning = 'This is an animated format and the chain has no bones. Pass create_bones:true unless the chain is meant to be rigid.';
 		}
-		return reportZFighting(res, cubes,
+		if (branchNames.length) res.branches = branchNames;
+		// Say in words where the chain went: a sign error in `curvature` is the classic
+		// way a horn ends up bending into the skull.
+		{
+			const tip = joints[segments];
+			const d = [tip[0] - base[0], tip[1] - base[1], tip[2] - base[2]];
+			const si = o.side_index;
+			const parts = [];
+			if (Math.abs(d[1]) > 0.3) parts.push(`${R3(Math.abs(d[1]))} ${d[1] > 0 ? 'up' : 'down'}`);
+			const fwd = d[0] * o.front_vec[0] + d[2] * o.front_vec[2];
+			if (Math.abs(fwd) > 0.3) parts.push(`${R3(Math.abs(fwd))} ${fwd > 0 ? 'forward' : 'back'}`);
+			const right = d[si] * (o.right_vec[si] >= 0 ? 1 : -1);
+			if (Math.abs(right) > 0.3) {
+				const sideWord = right > 0 ? "the model's RIGHT" : "the model's LEFT";
+				let sense = '';
+				if (Math.abs(base[si]) > 0.01) sense = (base[si] * d[si] > 0) ? ' (outward, away from the centre line)' : ' (INWARD, toward the centre line)';
+				parts.push(`${R3(Math.abs(right))} toward ${sideWord}${sense}`);
+			}
+			res.goes = parts.length ? `From base to tip the chain goes ${parts.join(', ')}.` : 'The chain ends where it starts.';
+		}
+		const out = reportZFighting(res, cubes,
 			'Segments meet end to end, so this is the chain against what it grows out of: move `base_origin` by >=0.1 so the first segment penetrates its base instead of sitting flush on it.', p);
+		if (wantMirror) {
+			const si = o.side_index;
+			const flip = (v) => v.map((x, k) => (k === si ? x : (x ? -x : 0)));
+			const mBase = base.slice(); mBase[si] = -mBase[si];
+			const twinParent = parent && sideFromName(parent.name) ? (findGroup(swapSideInName(parent.name)) || parent) : parent;
+			const twinDir = dirWord === 'left' ? 'right' : dirWord === 'right' ? 'left' : dirWord;
+			const twin = commands.extrude_chain(Object.assign({}, p, {
+				mirror: false,
+				name: swapSideInName(name),
+				side: chainSide === 'left' ? 'right' : 'left',
+				base_origin: mBase,
+				curvature: flip(curvature),
+				base_rotation: flip(baseRot),
+				direction: twinDir,
+				parent: twinParent ? twinParent.name : undefined,
+			}));
+			out.mirrored = { name: swapSideInName(name), created: twin.created, tip: twin.tip, goes: twin.goes, branches: twin.branches };
+			out.created_total = (out.created || 0) + (twin.created || 0);
+		}
+		return out;
 	},
 
 	/**
@@ -7310,16 +8746,25 @@ const commands = {
 		const rig = detectRig();
 
 		let target = String(p.target || 'auto').toLowerCase();
-		if (target === 'auto') {
-			target = rig.kind === 'unknown' ? 'prop' : (rig.kind === 'quadruped' || rig.kind === 'humanoid' || rig.kind === 'biped') ? 'character' : 'creature';
-		}
 		const BUDGETS = {
 			prop: { minimum: 30, acceptable_from: 30, high_detail_from: 80, label: 'simple prop / small item' },
 			character: { minimum: 80, acceptable_from: 100, high_detail_from: 180, label: 'standard mob / NPC' },
 			creature: { minimum: 80, acceptable_from: 100, high_detail_from: 180, label: 'creature' },
 			hero: { minimum: 120, acceptable_from: 180, high_detail_from: 300, label: 'hero model / boss' },
 		};
-		const budget = BUDGETS[target];
+		let budget;
+		if (target === 'auto') {
+			// The plan knows what this is. Without one, the names in the project do:
+			// a deer whose bones are called front_upper_left is not a "prop".
+			const fb = flowBudget();
+			target = fb.kind;
+			budget = {
+				minimum: fb.min, acceptable_from: fb.min, high_detail_from: Math.round(fb.target * 1.35),
+				target_cubes: fb.target, label: fb.label, from_plan: fb.planned,
+			};
+		} else {
+			budget = BUDGETS[target];
+		}
 		if (!budget) {
 			throw new Error(`Unknown target "${p.target}". Use 'auto', 'prop', 'character', 'creature' or 'hero'.`);
 		}
@@ -7445,10 +8890,12 @@ const commands = {
 		const detailRatio = micro / cubes.length;
 		const layerRatio = doPairs ? overlapping / cubes.length : null;
 
-		if (cubes.length < minimum) {
+		// The budget counts parts: the two extra pieces of a bevelled block are not detail.
+		const counted = cubes.filter((c) => !/_bevel_[xz]$/.test(c.name)).length;
+		if (counted < minimum) {
 			issues.push({
-				issue: 'below_cube_budget', cubes: cubes.length, minimum,
-				hint: `${cubes.length} cubes for a ${budget.label} is a rough blockout, not a model. Budget: acceptable from ${budget.acceptable_from}, high detail from ${budget.high_detail_from}. Add secondary volumes, fringes and micro-detail before texturing.`,
+				issue: 'below_cube_budget', cubes: counted, minimum,
+				hint: `${counted} cubes for a ${budget.label} is a rough blockout, not a model. Budget: acceptable from ${budget.acceptable_from}, high detail from ${budget.high_detail_from}. Add secondary volumes, fringes and micro-detail before texturing.`,
 			});
 		}
 		if (layerRatio !== null && layerRatio < 0.25 && cubes.length >= 8) {
@@ -7475,6 +8922,21 @@ const commands = {
 				hint: 'The bone tree is only ' + depth + ' deep. Segmented limbs and chains need root -> hips -> spine -> chest -> limb upper -> lower -> hand, i.e. 5+ levels. check_rig has the details.',
 			});
 		}
+		// Big chunky boxes with all their square edges intact: the "made of crates" look.
+		const boxy = [];
+		info.forEach((e) => {
+			const mn = Math.min.apply(null, e.size);
+			if (mn < 4 || e.vol / totalVol < 0.04) return;
+			if (/_bevel_[xz]$/.test(e.cube.name) || Cube.all.some((c) => c.name === e.cube.name + '_bevel_x')) return;
+			boxy.push({ cube: e.cube.name, size: e.size.map(R3) });
+		});
+		boxy.sort((x, y) => y.size[0] * y.size[1] * y.size[2] - x.size[0] * x.size[1] * x.size[2]);
+		if (boxy.length) {
+			issues.push({
+				issue: 'boxy_mass', count: boxy.length, cubes: boxy.slice(0, 8),
+				hint: 'These big blocks still have all their square edges, so the silhouette reads as crates. bevel_cubes {cubes:[...]} replaces each with a 3-cube stepped form (same place, same name, edges cut). Skip the ones that are meant to be sharp boxes.',
+			});
+		}
 		if (rotated === 0 && cubes.length >= 20) {
 			issues.push({
 				issue: 'no_rotated_elements',
@@ -7482,13 +8944,19 @@ const commands = {
 			});
 		}
 
-		const verdict = cubes.length < minimum ? 'too_primitive'
-			: cubes.length >= budget.high_detail_from ? 'high_detail'
+		const verdict = counted < minimum ? 'too_primitive'
+			: counted >= budget.high_detail_from ? 'high_detail'
 				: 'acceptable';
 		const blocking = issues.filter((i) => ['below_cube_budget', 'monolithic_box', 'empty_model'].includes(i.issue));
 
 		const recommendations = [];
-		if (verdict === 'too_primitive') recommendations.push(`Add at least ${Math.max(0, minimum - cubes.length)} more cubes of real detail before texturing.`);
+		if (verdict === 'too_primitive') recommendations.push(`Add at least ${Math.max(0, minimum - counted)} more cubes of real detail before texturing.`);
+		else if (budget.target_cubes && counted < budget.target_cubes) recommendations.push(`Past the minimum, but ${budget.target_cubes - counted} cube(s) short of the ${budget.target_cubes}-cube target for a ${budget.label}. The minimum is the floor: models that stop at it look minimal. Spend the rest on the second layer and small details.`);
+		{
+			const pp = planProgress();
+			if (pp && pp.missing.length) recommendations.push(`Planned parts with nothing built yet (${pp.missing.length}): ${pp.missing.slice(0, 12).join(', ')}.`);
+		}
+		if (boxy.length) recommendations.push(`bevel_cubes {cubes:[${boxy.slice(0, 6).map((x) => '"' + x.cube + '"').join(', ')}]} cuts the square edges of the biggest blocks in one call.`);
 		if (issues.some((i) => i.issue === 'monolithic_box')) recommendations.push('Split every monolithic box: segment it, then layer secondary volumes with add_hollow_volume / generate_array.');
 		if (issues.some((i) => i.issue === 'low_micro_detail')) recommendations.push('voxelize_matrix for emblems, blades and plate patterns; generate_array for rivets, teeth, scales.');
 		if (issues.some((i) => i.issue === 'undetailed_slab')) recommendations.push('Break bare slabs with overlapping trim, 45-degree bevel cubes, or a fringe row.');
@@ -7539,6 +9007,16 @@ const commands = {
 		const ppu = tex0 && Project.texture_width ? Math.max(1, Math.round(tex0.width / Project.texture_width)) : 1;
 		Undo.initEdit({ elements: cubes, uv_only: true });
 		let res = packUV(cubes, Project.texture_width, pad, mode, ppu);
+		// Before any texture exists the sheet is free to grow sideways too: a model
+		// that needs more room should get a square-ish sheet, not a 64-wide ribbon.
+		if (p.auto_resize !== false && !Texture.all.length && cubes.length === Cube.all.length) {
+			let w = Project.texture_width || 16;
+			while (res.used[1] > w * 1.5 && w < 1024) {
+				w *= 2;
+				Project.texture_width = w;
+				res = packUV(cubes, w, pad, mode, ppu);
+			}
+		}
 		if (p.auto_resize !== false && res.used[1] > Project.texture_height) {
 			let newH = Project.texture_height || 16;
 			while (newH < res.used[1]) newH *= 2;
@@ -7662,6 +9140,53 @@ const commands = {
 
 	// Mirror a cube or group across an axis about a pivot (default x=0) — build
 	// one side, then mirror it for perfect symmetry. Returns the clones.
+	/**
+	 * Cut the square edges off big blocks: each becomes the three-piece stepped
+	 * form (see bevelCube). The cheapest way to stop a model reading as crates.
+	 */
+	bevel_cubes(p) {
+		requireProject();
+		p = p || {};
+		const sel = maybeParse(p.cubes);
+		const auto = !sel || sel === 'auto' || sel === 'large' || sel === 'all';
+		let targets;
+		const skipped = [];
+		if (auto) {
+			const vol = (c) => Math.abs((c.to[0] - c.from[0]) * (c.to[1] - c.from[1]) * (c.to[2] - c.from[2]));
+			const total = Cube.all.reduce((s, c) => s + vol(c), 0) || 1;
+			const minSide = numOr(p.min_size, 4);
+			targets = Cube.all.filter((c) => Math.min(c.to[0] - c.from[0], c.to[1] - c.from[1], c.to[2] - c.from[2]) >= minSide && vol(c) / total >= 0.03);
+		} else {
+			targets = [];
+			toList(sel).forEach((ref) => {
+				const c = findElement(ref);
+				if (c instanceof Cube) targets.push(c); else skipped.push({ cube: String(ref), reason: 'not found' });
+			});
+		}
+		if (!targets.length && !skipped.length) {
+			return { bevelled: 0, note: 'No cube is big enough to bevel (it takes a block at least 4 units on its thinnest side and 3% of the model). Pass cubes:[names] to pick them yourself.' };
+		}
+		const amount = numOr(p.amount, 0);
+		Undo.initEdit({ outliner: true, elements: Cube.all.slice() });
+		const done = [];
+		const made = [];
+		targets.forEach((c) => {
+			const r = bevelCube(c, amount);
+			if (!r) { skipped.push({ cube: c.name, reason: /_bevel_[xz]$/.test(c.name) || Cube.all.some((x) => x.name === c.name + '_bevel_x') ? 'already bevelled' : 'too thin to bevel' }); return; }
+			done.push({ cube: c.name, amount: r.amount, added: r.pieces.map((x) => x.name) });
+			r.pieces.forEach((x) => made.push(x));
+		});
+		Undo.finishEdit('MCP: bevel cubes');
+		Canvas.updateAll();
+		const res = {
+			bevelled: done.length, cubes_added: made.length, total_cubes: Cube.all.length,
+			blocks: done.slice(0, 30),
+			skipped: skipped.length ? skipped.slice(0, 20) : undefined,
+			note: 'Each block is now three pieces with its edges cut: <name> (top / bottom faces), <name>_bevel_x (left / right faces), <name>_bevel_z (front / back faces). attach, paint_face and generate_array {on} find the right piece from the block name. A material rule that matches <name> matches all three. edit_element / delete_element / mirror_element on <name> act on the whole block. UVs changed: run pack_uv before texturing.',
+		};
+		return reportZFighting(res, made, 'Move the neighbouring cube by >=0.05.', p);
+	},
+
 	mirror_element(p) {
 		requireProject();
 		const axis = ({ x: 0, y: 1, z: 2 })[(p.axis || 'x').toLowerCase()];
@@ -7678,8 +9203,11 @@ const commands = {
 			const rot = cube.rotation.slice();
 			// flip the two rotation components not on the mirror axis
 			[0, 1, 2].forEach((i) => { if (i !== axis) rot[i] = -rot[i]; });
+			// Keep a bevel suffix last, so the twin's pieces still read as one block.
+			const sfx = (/_bevel_[xz]$/.exec(cube.name) || [''])[0];
+			const stem = sfx ? cube.name.slice(0, -sfx.length) : cube.name;
 			const c = new Cube({
-				name: cube.name.replace(/left/i, 'right').replace(/_l$/i, '_r') + (/(left|_l$|right|_r$)/i.test(cube.name) ? '' : '_m'),
+				name: stem.replace(/left/i, 'right').replace(/_l$/i, '_r') + (/(left|_l$|right|_r$)/i.test(stem) ? '' : '_m') + sfx,
 				from: lo, to: hi, origin: reflect(cube.origin), rotation: rot,
 				inflate: cube.inflate, box_uv: cube.box_uv, uv_offset: cube.uv_offset ? cube.uv_offset.slice() : undefined,
 			}).init();
@@ -7694,7 +9222,9 @@ const commands = {
 				el.children.forEach((ch) => { if (ch instanceof Cube) cloneCube(ch, ng); });
 				out.push(serializeGroup(ng));
 			} else if (el instanceof Cube) {
-				out.push(serializeElement(cloneCube(el, el.parent && el.parent !== 'root' ? el.parent : 'root')));
+				const par = el.parent && el.parent !== 'root' ? el.parent : 'root';
+				out.push(serializeElement(cloneCube(el, par)));
+				bevelPieces(el).forEach((piece) => out.push(serializeElement(cloneCube(piece, par))));
 			}
 		});
 		Undo.finishEdit('MCP: mirror');
@@ -7729,36 +9259,55 @@ const commands = {
 			const inside = descendants(el);
 			undoAspects = { groups: [el, ...inside.groups], elements: inside.elements };
 		}
+		// A bevelled block is three cubes that must stay one shape: whatever is done
+		// to the block's own name is done to its _bevel_x / _bevel_z pieces too.
+		const pieces = isGroup ? [] : bevelPieces(el);
+		if (pieces.length) undoAspects = { elements: [el, ...pieces] };
 		Undo.initEdit(undoAspects);
-		if (p.new_name !== undefined) el.name = p.new_name;
-		if (p.origin) el.origin = num3(p.origin, el.origin);
-		if (p.rotation) el.rotation = num3(p.rotation, el.rotation);
-		if (hasBox) {
-			if (p.from) el.from = num3(p.from, el.from);
-			if (p.to) el.to = num3(p.to, el.to);
+		if (p.new_name !== undefined) {
+			pieces.forEach((c) => { c.name = String(p.new_name) + c.name.slice(el.name.length); });
+			el.name = p.new_name;
 		}
-		if (el instanceof Cube && p.inflate !== undefined) el.inflate = Number(p.inflate);
-		if (p.offset) moveNode(el, num3(p.offset, [0, 0, 0]));
-		if (p.visibility !== undefined) el.visibility = !!p.visibility;
+		if (p.origin) [el, ...pieces].forEach((c) => { c.origin = num3(p.origin, c.origin); });
+		if (p.rotation) [el, ...pieces].forEach((c) => { c.rotation = num3(p.rotation, c.rotation); });
+		if (hasBox) {
+			if (pieces.length && (p.from || p.to)) {
+				// from/to describe the whole block, not its inset core.
+				const all = [el, ...pieces];
+				const curFrom = [0, 1, 2].map((i) => Math.min.apply(null, all.map((c) => c.from[i])));
+				const curTo = [0, 1, 2].map((i) => Math.max.apply(null, all.map((c) => c.to[i])));
+				resizeBevelBlock(el, pieces, p.from ? num3(p.from, curFrom) : curFrom, p.to ? num3(p.to, curTo) : curTo);
+			} else {
+				if (p.from) el.from = num3(p.from, el.from);
+				if (p.to) el.to = num3(p.to, el.to);
+			}
+		}
+		if (el instanceof Cube && p.inflate !== undefined) [el, ...pieces].forEach((c) => { c.inflate = Number(p.inflate); });
+		if (p.offset) [el, ...pieces].forEach((c) => moveNode(c, num3(p.offset, [0, 0, 0])));
+		if (p.visibility !== undefined) [el, ...pieces].forEach((c) => { c.visibility = !!p.visibility; });
 		if (p.parent !== undefined) {
 			const parent = p.parent === 'root' ? 'root' : findGroup(p.parent);
 			if (p.parent !== 'root' && !parent) throw new Error('Parent group not found: ' + p.parent);
-			el.addTo(parent);
+			[el, ...pieces].forEach((c) => c.addTo(parent));
 		}
 		Undo.finishEdit('MCP: edit element');
 		Canvas.updateAll();
-		return isGroup ? serializeGroup(el) : serializeElement(el);
+		const out = isGroup ? serializeGroup(el) : serializeElement(el);
+		if (pieces.length) out.bevel_pieces = pieces.map((c) => c.name);
+		return out;
 	},
 
 	delete_element(p) {
 		requireProject();
 		const el = findNode(p.element || p.uuid || p.name);
 		if (!el) throw new Error('Element not found: ' + (p.element || p.uuid || p.name));
-		Undo.initEdit({ outliner: true, elements: el instanceof Group ? [] : [el] });
+		const pieces = el instanceof Group ? [] : bevelPieces(el);
+		Undo.initEdit({ outliner: true, elements: el instanceof Group ? [] : [el, ...pieces] });
 		el.remove(false);
+		pieces.forEach((c) => c.remove(false));
 		Undo.finishEdit('MCP: delete element');
 		Canvas.updateAll();
-		return { deleted: true };
+		return pieces.length ? { deleted: true, also_deleted: pieces.map((c) => c.name) } : { deleted: true };
 	},
 
 	list_outliner() {
@@ -7896,15 +9445,34 @@ const commands = {
 		grouped.sort((a, b) => rank(a) - rank(b));
 		const limit = 80;
 		const hints = [];
-		if (byType.no_texture) hints.push('no_texture: run pack_uv, create_texture, then detail_cubes.');
-		if (byType.zero_uv) hints.push('zero_uv: faces with no pixels — run pack_uv (it gives thin cubes per-face UV where the format allows).');
+		// Before the model is textured every face is "untextured" and every UV is
+		// unpacked: hundreds of findings that are simply the next step, and they
+		// bury the handful that matter now (floating parts, z-fighting, sides).
+		const TEXTURE_STAGE = { no_texture: 1, zero_uv: 1, uv_out_of_bounds: 1, off_pixel_grid: 1, texel_density_mismatch: 1 };
+		const geometryIssues = issues.filter((i) => !TEXTURE_STAGE[i.issue]).length;
+		const untextured = !Texture.all.length || Cube.all.length > 0 && (byType.no_texture || 0) >= Cube.all.length * 5;
+		let listed = grouped;
+		if (untextured) {
+			listed = grouped.filter((i) => !TEXTURE_STAGE[i.issue]);
+			hints.push(geometryIssues
+				? 'Not textured yet, so texture/UV findings are not listed. Fix the geometry issues below first; then pack_uv -> create_texture -> detail_cubes.'
+				: 'Geometry is clean. Not textured yet, so texture/UV findings are not listed.');
+		} else {
+			if (byType.no_texture) hints.push('no_texture: run pack_uv, then detail_cubes (it assigns the texture to every face).');
+			if (byType.zero_uv) hints.push('zero_uv: faces with no pixels — run pack_uv (it gives thin cubes per-face UV where the format allows).');
+		}
+		if (byType.floating_part) hints.push('floating_part: move each part into contact with edit_element {offset}, or rebuild it with add_cubes {attach:{to:"<the cube it belongs on>", face, embed:0.2}} — attach can not float.');
+		if (byType.coplanar_overlap || byType.duplicate_cube) hints.push('coplanar_overlap: run fix_z_fighting.');
 		return {
 			cubes: Cube.all.length, groups: Group.all.length, textures: Texture.all.length,
 			texture_size: [tw, th], animation_format: animMode,
 			orientation: orientationReport().summary,
-			issue_count: issues.length, by_type: byType,
-			issues: grouped.slice(0, limit),
-			truncated: grouped.length > limit ? grouped.length - limit : undefined,
+			issue_count: untextured ? geometryIssues : issues.length,
+			geometry_issues: geometryIssues,
+			textured: !untextured,
+			by_type: byType,
+			issues: listed.slice(0, limit),
+			truncated: listed.length > limit ? listed.length - limit : undefined,
 			hints: hints.length ? hints : undefined,
 		};
 	},
@@ -8145,6 +9713,8 @@ const commands = {
 	// paint_faces AFTER this.
 	detail_cubes(p) {
 		requireProject();
+		p = p || {};
+		texturingGate(p, 'detail_cubes');
 		let tex = p.texture ? findTexture(p.texture) : null;
 		if (!tex && Texture.getDefault) tex = Texture.getDefault();
 		if (!tex) tex = Texture.all[0];
@@ -8189,6 +9759,33 @@ const commands = {
 			};
 			if (stats.uv_overlap_pixels > 0) {
 				res.warning = `${stats.uv_overlap_pixels} texture pixels are shared by faces of different cubes, so the later cube painted over the earlier one. Run pack_uv, then detail_cubes again.`;
+			}
+			if (stats.unmatched.length) {
+				res.unmatched_cubes = stats.unmatched.length;
+				res.unmatched_examples = nameStems(stats.unmatched).slice(0, 14);
+				// The rules to add, ready to paste: name groups by the material their name suggests.
+				const groups = {};
+				nameStems(stats.unmatched).forEach((label) => {
+					const stem = label.replace(/ \(\d+\)$/, '');
+					const m = materialFromName(stem);
+					(groups[m] = groups[m] || []).push(stem);
+				});
+				const keys = Project.mcp_palette ? Object.keys(Project.mcp_palette) : [];
+				res.suggested_rules = Object.keys(groups).slice(0, 10).map((m) => ({
+					match: groups[m].slice(0, 12).join('|'), material: m === 'matte' ? '<material>' : m, color: keys.length ? '$<one of: ' + keys.join(', ') + '>' : '#<hex>',
+				}));
+				res.unmatched_hint = `${stats.unmatched.length} cube(s) matched NO material rule and were painted with a guessed material in the default colour. Add rules for them — suggested_rules is the skeleton, pick the colour for each — keep your existing rules, and run detail_cubes again.`;
+			}
+			// A re-bake repaints every pixel, which used to wipe the eyes, runes and
+			// markings painted after the previous bake. They are replayed instead.
+			if (p.keep_paint === false || p.keep_paint === 'false') {
+				if (Project) Project.mcp_paint_log = [];
+			} else {
+				const re = replayPaint(cubes);
+				if (re.repainted) {
+					res.repainted = re.repainted;
+					res.repaint_note = `${re.repainted} earlier paint_face / paint_faces marking(s) were re-applied on top of this bake, so they did not get wiped. Pass keep_paint:false to drop them.`;
+				}
 			}
 			res.next = 'paint_face for eyes/mouth on the head, paint_faces for any other crisp feature, then screenshot_views. Re-run detail_cubes after changing geometry — the shading (AO, bevels) comes from it.';
 			return res;
@@ -8287,9 +9884,10 @@ const commands = {
 	paint_face(p) {
 		requireProject();
 		p = p || {};
-		const cube = findElement(p.cube || 'head');
+		let cube = findElement(p.cube || 'head');
 		if (!cube || !(cube instanceof Cube)) throw new Error(`Cube not found: "${p.cube || 'head'}". Pass the name of the head cube.`);
 		const dir = normalizeFaceName(p.face || 'front');
+		cube = faceOwner(cube, dir);
 		const face = cube.faces[dir];
 		if (!face) throw new Error(`Cube "${cube.name}" has no ${dir} face.`);
 		let tex = p.texture ? findTexture(p.texture) : (face.texture ? findTexture(face.texture) : null);
@@ -8341,6 +9939,7 @@ const commands = {
 			ctx.putImageData(img, r.x, r.y);
 		}, { edit_name: 'MCP: paint face', no_undo: false });
 		Canvas.updateAll();
+		if (!p._replay) rememberPaint('paint_face', cube.name + '|' + dir, Object.assign({}, p, { cube: cube.name, face: dir }), true);
 		return {
 			cube: cube.name, face: dir, pixels_painted: painted, layout: render.layout,
 			note: `Painted on a ${Wf}x${Hf}px face. Viewer-left eye is the model's RIGHT eye. Tune eye_width/eye_height/eye_gap/eye_y (pixels) if it does not match the reference, then screenshot the front.`,
@@ -8371,6 +9970,7 @@ const commands = {
 				if (face.texture !== tex.uuid) face.texture = tex.uuid;
 				if (!byTex.has(tex)) byTex.set(tex, []);
 				byTex.get(tex).push({ face, base: it.base, ops: it.ops || [] });
+				if (!p._replay) rememberPaint('paint_faces', cube.name + '|' + dir, { cube: cube.name, face: dir, base: it.base, ops: it.ops || [] }, !!it.base);
 			}
 		}
 		let painted = 0;
@@ -8565,8 +10165,16 @@ const commands = {
 		Canvas.updateAll();
 
 		const o = orientation();
+		const tops = Cube.all.filter((c) => cubes.includes(c.name));
+		const measure = (name, axis, pick) => { const c = tops.find((x) => x.name === prefix + name); return c ? R3(c[pick][axis]) : undefined; };
 		return {
-			type, bones_created: bones.length, cubes_created: cubes.length,
+			type, build: type === 'quadruped' ? (tpl.build || 'canine') : undefined,
+			bones_created: bones.length, cubes_created: cubes.length,
+			proportions: type === 'quadruped' && tops.length ? {
+				head_top: measure('head', 1, 'to'), back_height: measure('body_chest', 1, 'to'), belly_height: measure('body_mid', 1, 'from'),
+				body_length: (measure('body_rear', 2, 'to') !== undefined && measure('body_chest', 2, 'from') !== undefined) ? R3(measure('body_rear', 2, 'to') - measure('body_chest', 2, 'from')) : undefined,
+				note: '`height` is the top of the head. Wrong proportions for this animal (legs too short, no neck)? delete_element {element:"root"} and call create_rig again with build (deer, horse, bovine, feline, bear, boar, lizard, rodent, canine) and leg_length / neck_length / body_length multipliers — fix the skeleton now, not after 100 cubes sit on it.',
+			} : undefined,
 			orientation: orientationReport().summary,
 			bones, cubes,
 			rig: summarizeRig(detectRig()),
@@ -10409,16 +12017,42 @@ function logActivity(action, ok, ms) {
 	} catch (e) {}
 }
 
+/** Debug trace of calls with their (truncated) arguments — what a session actually did. */
+function logTrace(action, params, ok, note) {
+	if (action === 'ping') return;
+	try {
+		if (!Array.isArray(G.trace)) G.trace = [];
+		let args = '';
+		try { args = JSON.stringify(params || {}); } catch (e) { args = '(unserialisable)'; }
+		if (args.length > 600) args = args.slice(0, 600) + '…(' + args.length + ' chars)';
+		G.trace.push({ t: Date.now(), action, ok, args, note: note ? String(note).slice(0, 300) : undefined, cubes: (typeof Cube !== 'undefined' && Project) ? Cube.all.length : 0 });
+		if (G.trace.length > 600) G.trace.splice(0, G.trace.length - 600);
+	} catch (e) {}
+}
+
 async function dispatch(action, params) {
 	const handler = commands[action];
 	if (!handler) throw new Error('Unknown command: ' + action);
 	const start = Date.now();
 	try {
-		const result = await handler(params || {});
+		buildGate(action, params || {});
+		let result = await handler(params || {});
 		logActivity(action, true, Date.now() - start);
+		logTrace(action, params, true);
+		result = coachAfter(action, params || {}, result);
 		return result;
 	} catch (err) {
 		logActivity(action, false, Date.now() - start);
+		logTrace(action, params, false, err && err.message);
+		// A look that failed for a reason of its own (no viewport, a bad view name)
+		// must not leave the build gates shut for good.
+		try {
+			if (LOOKS[action] && typeof Project !== 'undefined' && Project) {
+				const f = flowState();
+				f.look_fail = (f.look_fail || 0) + 1;
+				if (f.look_fail >= 2) { f.look = f.seq; f.look_cubes = Cube.all.length; }
+			}
+		} catch (e) {}
 		throw err;
 	}
 }
@@ -10995,7 +12629,7 @@ Plugin.register(PLUGIN_ID, {
 			'drag in a reference image and the AI builds against it, scoring its silhouette ' +
 			'match so models actually look like the reference instead of "almost".',
 	tags: ['AI', 'Automation', 'MCP'],
-	version: '0.3.1',
+	version: '0.5.0',
 	min_version: '4.8.0',
 	variant: 'desktop',
 	onload() {

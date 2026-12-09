@@ -19,18 +19,18 @@ import { BASE_URL } from "./client.js";
 
 /** Sent to the client on connect: the workflow that turns tool calls into good models. */
 const INSTRUCTIONS = [
-  "BlockbenchMCP drives a live Blockbench. How to get a good model, not a pile of boxes:",
-  "1. REFERENCES FIRST. If the subject exists outside this chat (a named character, creature, franchise item, vehicle, building, real product), call find_references before building — even when the user gave one image, you need the other angles and the small parts. Load the best 2-4 (full-body / turnaround / side views) and study them with get_reference and zoom_reference.",
-  "2. PALETTE. make_palette from the reference (point `regions` at hair, skin, clothes...) or from the text brief; then texture with color:'$key'.",
-  "3. READ the guide for the job: get_guide {topic: modeling | character | mechanism | texturing | inspection ...}.",
-  "4. BUILD with the shape tools instead of hand-computing corners: add_cubes with center/size, attach (stick a part onto another cube's face) and mirror; add_flare (skirts, capes), add_hair, add_cylinder, add_gear (+ mesh_with), add_pipe, extrude_chain, generate_array, add_hollow_volume. Details are welcome — spend cubes on what is visible, never on what is buried (check_model flags hidden cubes).",
-  "5. CHECK what you built: check_model, then inspect_model / screenshot_views — the close-ups show z-fighting, floating parts, gaps at joints and the face. Fix, repeat. compare_reference scores the silhouette.",
-  "6. TEXTURE: pack_uv -> create_texture -> detail_cubes (materials + patterns) -> paint_face -> inspect again.",
-  "7. Animate mechanisms with animate_mechanism; characters with create_rig / generate_animation. Ask the user with request_review — a screenshot is not approval.",
+  "BlockbenchMCP drives a live Blockbench. To get a good model instead of a pile of boxes, follow the loop the tools enforce:",
+  "0. EVERY tool result ends with `progress` and `next`. `next` is the step that comes now for THIS model, worked out from its real state — do it. Results may also list `problems`: a model with problems listed is not finished, whatever the screenshot looks like.",
+  "1. new_project, then plan_model {subject, kind, parts, materials, motifs} BEFORE the first cube. It returns the cube budget, the tool for each part and the playbook with worked calls for that kind of model (creature, character, armor, weapon, prop, mechanism, building).",
+  "2. If the subject exists outside this chat (a named character, a franchise item, a real product), find_references first and build the palette from them with make_palette.",
+  "3. BUILD IN PASSES, LOOKING BETWEEN THEM: main masses -> screenshot_views -> fix proportions -> second layer (plates, fur, cloth, 0.3-0.8 proud of the body) -> screenshot_views -> small details. More than 60 cubes in one add_cubes call is refused. Place parts with attach + mirror, not hand-computed corners; use the generators (extrude_chain, generate_array {on}, voxelize_matrix, add_hollow_volume, add_cylinder, add_flare, add_hair, add_wing) and bevel_cubes on the big masses. Name every cube after its plan part.",
+  "4. The cube minimum is a floor, not the goal: build to the target. Then check_model until geometry_issues is 0, and audit_complexity.",
+  "5. TEXTURE only after that: pack_uv -> create_texture -> detail_cubes (one material rule per part group, colours as '$palette_key') -> paint_face / paint_faces -> screenshot_views. detail_cubes refuses a blockout or a model nobody looked at.",
+  "6. FINISH: request_review — a screenshot you took is not approval. Animate with create_rig / generate_animation (characters) or animate_mechanism.",
 ].join("\n");
 
 const server = new Server(
-  { name: "blockbench-mcp", version: "0.4.0" },
+  { name: "blockbench-mcp", version: "0.5.0" },
   { capabilities: { tools: {} }, instructions: INSTRUCTIONS }
 );
 

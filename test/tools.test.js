@@ -6,7 +6,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tools, text, coerceArgs } from "../dist/tools.js";
+import { tools, text, coerceArgs, coachText } from "../dist/tools.js";
 
 const byName = (name) => tools.find((t) => t.name === name);
 const props = (name) => byName(name).inputSchema.properties;
@@ -246,9 +246,10 @@ test("audit_complexity states the cube budgets and its three verdicts", () => {
   assert.match(d, /180-300/);
 });
 
-test("add_cubes points at the budget and the generators instead of 6-8 boxes", () => {
+test("add_cubes asks for build passes and points at the generators instead of 6-8 boxes", () => {
   const d = byName("add_cubes").description;
-  assert.match(d, /BUDGET/);
+  assert.match(d, /BUILD PASS/);
+  assert.match(d, /more than 60 cubes is refused/);
   for (const tool of ["add_hollow_volume", "generate_array", "extrude_chain", "add_wing", "voxelize_matrix"]) {
     assert.ok(d.includes(tool), `add_cubes should hand off to ${tool}`);
   }
@@ -357,4 +358,52 @@ test("coerceArgs wraps a single value where a list is expected, and leaves the r
   assert.equal(q.question, "left, or right?");
   // Unknown keys pass through untouched rather than being dropped.
   assert.equal(coerceArgs(byName("get_status").inputSchema, { odd: 1 }).odd, 1);
+});
+
+// --- the workflow coach ------------------------------------------------------
+
+test("plan_model is the entry point: subject, kind and parts are required", () => {
+  const t = byName("plan_model");
+  assert.ok(t, "plan_model is registered");
+  assert.match(t.description, /^START HERE for every new model/);
+  assert.deepEqual(required("plan_model"), ["subject", "kind", "parts"]);
+  assert.deepEqual(props("plan_model").kind.enum, ["creature", "character", "armor", "weapon", "prop", "mechanism", "building"]);
+  assert.deepEqual(props("plan_model").detail.enum, ["simple", "standard", "hero"]);
+  // parts arriving as JSON text are still a list
+  const out = coerceArgs(t.inputSchema, { parts: '[{"name":"muzzle","layer":"mass"}]', materials: '{"coat":"#5b6470"}' });
+  assert.deepEqual(out.parts, [{ name: "muzzle", layer: "mass" }]);
+  assert.deepEqual(out.materials, { coat: "#5b6470" });
+});
+
+test("get_guide offers a playbook per kind of model", () => {
+  const topics = props("get_guide").topic.enum;
+  for (const topic of ["quickstart", "creature", "character", "armor", "weapon", "prop", "mechanism"]) {
+    assert.ok(topics.includes(topic), `get_guide should offer '${topic}'`);
+  }
+});
+
+test("the new geometry helpers are exposed with their parameters", () => {
+  assert.ok(byName("bevel_cubes"), "bevel_cubes is registered");
+  assert.ok(props("bevel_cubes").amount);
+  assert.ok(props("add_cube").bevel, "add_cube takes bevel");
+  assert.match(props("generate_array").on.description, /face of an existing cube/);
+  assert.ok(props("add_cubes").verbose && props("add_cubes").force);
+  assert.ok(props("detail_cubes").force && props("detail_cubes").keep_paint);
+  assert.match(byName("detail_cubes").description, /REFUSED/);
+});
+
+test("coachText lifts problems, progress and next out of the JSON and prints them last", () => {
+  const out = coachText({ created: 3, problems: ["2 pair(s) of faces share a plane"], progress: "12 cubes", next: "LOOK NOW: screenshot_views." })[0].text;
+  const json = out.slice(0, out.indexOf("\nPROBLEMS"));
+  assert.deepEqual(JSON.parse(json), { created: 3 });
+  const tail = out.slice(out.indexOf("PROBLEMS")).split("\n");
+  assert.match(tail[0], /^PROBLEMS/);
+  assert.equal(tail[1], "  - 2 pair(s) of faces share a plane");
+  assert.equal(tail[2], "PROGRESS: 12 cubes");
+  assert.equal(tail[3], "NEXT: LOOK NOW: screenshot_views.");
+  assert.equal(tail.length, 4, "next is the last line");
+  // Nothing to add: plain JSON, exactly as text() gives it.
+  assert.equal(coachText({ a: 1 })[0].text, text({ a: 1 })[0].text);
+  assert.equal(coachText("hello")[0].text, "hello");
+  assert.equal(coachText([1, 2])[0].text, text([1, 2])[0].text);
 });

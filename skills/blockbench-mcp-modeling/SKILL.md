@@ -25,6 +25,43 @@ The tools talk to a local server **inside** Blockbench. If a tool returns
 - The **MCP Copilot panel** is where the user drops a reference image, watches your activity
   log, and sees the live match score. If they mention a reference, call `get_reference`.
 
+## The loop the tools enforce (read this first)
+
+The server coaches the workflow itself, so follow what the results say:
+
+- **Every tool result ends with `PROGRESS` and `NEXT`.** `NEXT` is the one step that comes
+  now for this model, worked out from its real state (cubes built, planned parts missing,
+  what has been checked since the geometry last changed). Do it. If you disagree, say why —
+  do not silently skip it.
+- **`plan_model` is the first call after `new_project`.** Give it the subject, the kind
+  (`creature`, `character`, `armor`, `weapon`, `prop`, `mechanism`, `building`), 4–7 named
+  `materials`, 1–2 `motifs`, and the **parts** — every nameable thing you will build, each
+  with a layer: `mass` (body shapes), `shell` (what sits on them) or `detail` (eyes, claws,
+  rivets, trims). A standard creature needs 20+ parts and at least 40 % shell/detail; a thin
+  plan is refused with what is missing. It returns the cube budget, the tool for each part
+  and the playbook with worked calls for that kind. Name cubes after their plan part —
+  progress and texture rules match on names.
+- **Build in passes and look between them.** Masses → `screenshot_views` → fix proportions →
+  second layer → look → details. One `add_cubes` call takes at most 60 cubes, and building
+  on is refused while 80 cubes are unseen. A whole model written in one call is built blind.
+- **`PROBLEMS` in a screenshot result are real.** Every look lists z-fighting, floating and
+  buried parts — things a still picture does not show. A model with problems listed is not
+  done, whatever it looks like. Fix them, then `check_model` until `geometry_issues` is 0.
+- **Texturing is gated.** `detail_cubes` refuses a model with no plan, under its minimum
+  cube count, or never looked at (`force:true` only for a deliberately simple model). The
+  minimum is a floor; build to the target.
+- **Cheap wins:** `bevel_cubes` (or `bevel:true` on an `add_cubes` spec) cuts the square
+  edges off the big masses; `generate_array {on:{cube, face}}` scatters fur, moss, scales,
+  rivets or a spine row over a surface with no coordinates to compute.
+- **Animals start from the right skeleton.** `create_rig {type:"quadruped", build:"deer"}` —
+  `build` is `canine` (default), `deer`, `horse`, `bovine`, `feline`, `bear`, `boar`, `lizard`
+  or `rodent` (an animal name works too), tuned with `leg_length` / `neck_length` /
+  `body_length` / `head_size` multipliers. `height` is the top of the head. Look at the side
+  view straight away: if it is not already that animal, fix the build before adding anything.
+- **Pairs and tines in one call.** `extrude_chain {mirror:true, branches:{count, length,
+  angle}}` builds both horns / antlers / tusks with their spurs, and its result says in words
+  where the chain went (`goes`). "INWARD" on a horn means the curvature sign is wrong.
+
 ## 0. References first, then the palette
 
 - **Known subject? Search before you build.** A named character (anime, game, film), a known
@@ -51,6 +88,10 @@ The tools talk to a local server **inside** Blockbench. If a tool returns
 | Simple prop / small item (potion, key, dagger, crate) | **30–60** |
 | Standard mob / NPC / creature | **100–180** |
 | Hero model / boss / detailed character | **180–350** |
+
+`plan_model` sets the exact floor and target for the kind and detail level you declare
+(standard: weapon / prop 32 → 50, creature / armour set 90 → 130, character 100 → 150; `hero`
+roughly doubles it). `audit_complexity` then judges against that plan.
 
 **A humanoid built from fewer than 70 cubes is a draft, not a model.** It does not go to
 texturing, it does not go to review, it gets more geometry. `audit_complexity` is the gate and
@@ -159,24 +200,25 @@ Use the generators for repetitive mass and `add_cubes` for the shapes only you c
 ## The pipeline (loop it; the first pass is never good enough)
 
 ```
-0  find_references      known subject? ALWAYS — load 2-4, zoom_reference the details
-   make_palette         named colour ramps from the reference (or the text brief)
-1  get_reference        SEE the target; split the silhouette into the four layers
-2  get_status / get_guide {topic:"detailing" | "character" | "mechanism"}
-3  create_rig           anatomy, joints on pivots, 3-segment limbs, correct L/R
-4  add_cubes            Layer 1 primary mass
-5  add_hollow_volume    Layer 0 cavities + Layer 2 shells (hood, helmet, armour)
-6  generate_array       Layer 3 fringes, plates, scales, teeth, rivets
-7  voxelize_matrix / extrude_chain   Layer 4 weapons, emblems, horns, micro-detail
-8  audit_complexity     verdict must not be too_primitive
-   compare_reference    silhouette match_percent >= 85
-   check_model          zero coplanar_overlap / floating / hidden / unparented cubes
+0  new_project
+   find_references      known subject? ALWAYS — load 2-4, zoom_reference the details
+1  plan_model           REQUIRED: subject, kind, parts by layer, materials, motifs
+                        -> budget, a tool per part, the playbook. Then follow NEXT.
+2  create_rig {build} / add_groups   the animal's proportions, joints on pivots, correct L/R
+3  PASS 1  add_cubes    primary masses (<= 60 cubes a call)      -> screenshot_views, fix
+4  PASS 2  add_hollow_volume / add_cubes attach / generate_array {on}   shells, plates, fur
+           bevel_cubes  cut the square edges off the big masses  -> screenshot_views, fix
+5  PASS 3  voxelize_matrix / extrude_chain / generate_array   details, emblems, horns, rivets
+6  check_model          until geometry_issues is 0
+   audit_complexity     verdict must not be too_primitive; build on to the target
+   compare_reference    silhouette match_percent >= 85 (when there is a reference)
    inspect_model        CLOSE-UPS of every problem spot + face, hands, joints — study them
-   -> FIX the biggest problem, then repeat from 4
-9  pack_uv -> create_texture -> detail_cubes (materials + patterns + $palette) -> paint_face
-10 check_rig -> generate_animation -> analyze_animation -> refine -> preview_animation
-11 request_review       the USER decides it is done, per milestone
-12 save_project + export
+   -> FIX the biggest problem, then repeat from 3
+7  pack_uv -> create_texture -> detail_cubes (one rule per part group, $palette colours;
+   add rules until unmatched_cubes is 0) -> paint_face / paint_faces -> screenshot_views
+8  check_rig -> generate_animation -> analyze_animation -> refine -> preview_animation
+9  request_review       the USER decides it is done, per milestone
+10 save_project + export
 ```
 
 ## Two rules that override your own judgement
@@ -269,8 +311,10 @@ the result ("close enough"). Use the reference engine so the match is a measured
 
 ## Tool cheat-sheet
 
-- Discover/plan: `get_status`, `get_guide` (topics: **detailing**, **character**, **mechanism**,
-  **inspection**, modeling, orientation, rigging, texturing, vfx, animation, review, reference),
+- Discover/plan: `get_status`, **`plan_model`** (first call for every new model), `get_guide`
+  (topics: **quickstart**, **creature**, **character**, **armor**, **weapon**, **prop**,
+  **mechanism**, **detailing**, **inspection**, modeling, orientation, rigging, texturing, vfx,
+  animation, review, reference),
   `list_outliner`, `get_element`, `list_formats`.
 - References & colour: **`find_references`**, `load_reference {result|url|path}`,
   **`zoom_reference`**, **`make_palette`**, `get_palette`.
@@ -279,7 +323,8 @@ the result ("close enough"). Use the reference engine so the match is a measured
   `list/clear_references`.
 - Build: `add_groups`, `add_cubes` (bulk; center/size, attach, mirror), **`add_flare`**,
   **`add_hair`**, **`add_cylinder`**, **`add_gear`**, **`add_pipe`**, **`voxelize_matrix`**,
-  **`add_hollow_volume`**, **`generate_array`**, **`extrude_chain`**, `add_wing`, `add_plane`,
+  **`add_hollow_volume`**, **`generate_array`** (`on:{cube, face}` covers a surface),
+  **`extrude_chain`**, **`bevel_cubes`**, `add_wing`, `add_plane`,
   `add_mesh`, `add_meshes` (bulk), `edit_element` (`offset` moves a part, or a group with
   everything in it), `delete_element`, `mirror_element`.
 - Rig: `create_rig` (humanoid/quadruped, segmented), `check_rig`, `get_rig`.

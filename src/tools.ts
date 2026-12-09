@@ -217,11 +217,38 @@ async function loadSearchResults(results: RefResult[], want: number[], blocks: C
   }
 }
 
+/**
+ * The part of a result the model must not miss, as plain lines: what is
+ * objectively wrong with the model, how far along it is, and the next step.
+ * The bridge works these out for every call (see the workflow coach in the
+ * plugin); handlers that build their own text print them with this.
+ */
+function coachLines(res: any): string {
+  const lines: string[] = [];
+  const problems: string[] = Array.isArray(res?.problems) ? res.problems : [];
+  if (problems.length) lines.push("PROBLEMS (not visible in a still picture — fix them):", ...problems.map((p) => `  - ${p}`));
+  if (res?.progress) lines.push(`PROGRESS: ${res.progress}`);
+  if (res?.next) lines.push(`NEXT: ${res.next}`);
+  return lines.length ? "\n" + lines.join("\n") : "";
+}
+
+/** A bridge result as JSON, with the coach's lines lifted out of it and printed last, in plain text. */
+export function coachText(value: unknown): ContentBlock[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return text(value);
+  const { problems, progress, next, ...rest } = value as Record<string, unknown>;
+  const tail = coachLines({ problems, progress, next });
+  if (!tail) return text(value);
+  return [{ type: "text", text: JSON.stringify(rest, null, 2) + tail }];
+}
+
 function shotsResult(res: any, header: string): ContentBlock[] {
   const shots = res?.shots || [];
   const rest: any = { ...res };
   delete rest.shots;
-  return [{ type: "text", text: header + "\n" + JSON.stringify(rest, null, 2) }, ...shotBlocks(shots)];
+  delete rest.problems;
+  delete rest.progress;
+  delete rest.next;
+  return [{ type: "text", text: header + "\n" + JSON.stringify(rest, null, 2) + coachLines(res) }, ...shotBlocks(shots)];
 }
 
 const FIX_Z = {
@@ -241,7 +268,7 @@ function forward(
     name,
     description,
     inputSchema,
-    handler: async (args) => text(await callBlockbench(action, args)),
+    handler: async (args) => coachText(await callBlockbench(action, args)),
   };
 }
 
@@ -250,20 +277,78 @@ const catalogue: ToolDef[] = [
   // ===== status & discovery ================================================
   forward(
     "get_status",
-    "Get the current Blockbench state: open project, format, counts of cubes/groups/textures/animations, and edit mode. Call this first to understand the workspace. If you are about to BUILD or TEXTURE a model, call get_guide first. REFERENCES FIRST: if the subject is a known character, creature, franchise item, vehicle, building or real product, call find_references BEFORE modeling (even if the user gave one image — you need the other angles), load the best 2-4, then make_palette from them. If the user dropped a reference into the MCP Copilot panel, call get_reference to see it. Build, then compare_reference every pass until match_percent is high — do not judge the match by eye.",
+    "Get the current Blockbench state: open project, format, counts of cubes/groups/textures/animations, and edit mode. Call this first to understand the workspace. Every result of this server ends with `next`: the one step that comes now for THIS model — do it. If you are about to BUILD a model, call plan_model (after new_project): it returns the playbook and the cube budget. REFERENCES FIRST: if the subject is a known character, creature, franchise item, vehicle, building or real product, call find_references BEFORE modeling (even if the user gave one image — you need the other angles), load the best 2-4, then make_palette from them. If the user dropped a reference into the MCP Copilot panel, call get_reference to see it. Build, then compare_reference every pass until match_percent is high — do not judge the match by eye.",
     obj({})
   ),
-  forward(
-    "get_guide",
-    "Return a playbook. Pass `topic`: 'modeling' (default — proportions, detail, rotation), 'detailing' (the cube budgets and the 4-layer doctrine that stop models coming out as 15 boxes — read it before building anything with a costume, armour or cloth), 'orientation' (which side is the model's LEFT — read before anything with a left and a right), 'rigging' (bone hierarchy, joint origins, why 2-bone limbs animate like cardboard), 'texturing' (the smooth @volmur/Hytale look), 'vfx' (pixelated flames/energy/projectiles), 'animation' (axis signs, gaits, easing, the measure-then-review loop), 'review' (how to get the user to confirm work instead of declaring it good yourself), 'reference' (how to ACTUALLY match a reference image, find more references on the web and build the palette), 'character' (anime/stylised characters: proportions, face, hair, cloth, the generator recipe), 'mechanism' (gears, pistons, pipes and animating them) or 'inspection' (how to find and fix the small things screenshots miss). READ the relevant topic BEFORE building/rigging/texturing/animating — it dramatically improves results.",
-    obj({
+  {
+    name: "get_guide",
+    description:
+      "Return a playbook. plan_model already returns the one for the kind of model you are building — call get_guide for the others. Pass `topic`: 'quickstart' (the whole pipeline in 20 lines, with the call for each step), 'creature' (animals, monsters: anatomy masses, head recipe, legs, fur/scales, worked calls), 'weapon' (blades drawn with voxelize_matrix, guards, grips, gems), 'armor' (layered plates, trims, rivets, one repeated motif), 'prop' (items, furniture, blocks), 'modeling' (default — proportions, detail, rotation), 'detailing' (the cube budgets and the 4-layer doctrine that stop models coming out as 15 boxes — read it before building anything with a costume, armour or cloth), 'orientation' (which side is the model's LEFT — read before anything with a left and a right), 'rigging' (bone hierarchy, joint origins, why 2-bone limbs animate like cardboard), 'texturing' (the smooth @volmur/Hytale look), 'vfx' (pixelated flames/energy/projectiles), 'animation' (axis signs, gaits, easing, the measure-then-review loop), 'review' (how to get the user to confirm work instead of declaring it good yourself), 'reference' (how to ACTUALLY match a reference image, find more references on the web and build the palette), 'character' (anime/stylised characters: proportions, face, hair, cloth, the generator recipe), 'mechanism' (gears, pistons, pipes and animating them) or 'inspection' (how to find and fix the small things screenshots miss). READ the relevant topic BEFORE building/rigging/texturing/animating — it dramatically improves results.",
+    inputSchema: obj({
       topic: {
         type: "string",
-        enum: ["modeling", "detailing", "orientation", "rigging", "texturing", "vfx", "animation", "review", "reference", "character", "mechanism", "inspection"],
+        enum: ["quickstart", "creature", "character", "armor", "weapon", "prop", "mechanism", "modeling", "detailing", "orientation", "rigging", "texturing", "vfx", "animation", "review", "reference", "inspection"],
         description: "Which playbook to return. Default 'modeling'.",
       },
-    })
-  ),
+    }),
+    handler: async (args) => {
+      const res: any = await callBlockbench("get_guide", args);
+      const body = Array.isArray(res?.guide) ? res.guide.join("\n") : String(res?.guide ?? "");
+      return [
+        {
+          type: "text",
+          text: `===== GUIDE: ${res?.topic} =====\n${body}\n\nOther topics: ${(res?.available_topics || []).join(", ")}` + coachLines(res),
+        },
+      ];
+    },
+  },
+  {
+    name: "plan_model",
+    description:
+      "START HERE for every new model (right after new_project, before the first cube). Write down what you are about to build: the subject, its kind, and the PARTS it is made of. It answers with the cube budget for that kind of model, the right tool for each part, the parts you forgot, and the playbook with worked calls — and from then on every tool result reports `progress` against this plan and the `next` step. Models built without a plan come out as a dozen boxes, which is why texturing refuses an unplanned blockout. A part is one nameable thing you will build from 2-8 cubes ('muzzle', 'chest_ruff', 'antler', 'pauldron_cap', 'blade_edge', 'hinge'), each with a layer: 'mass' (the big body shapes), 'shell' (what sits ON them: plates, fur, cloth, moss, trims) or 'detail' (eyes, claws, teeth, rivets, buckles, runes). At least 40% of the parts must be shell/detail; a standard creature needs 20+ parts, a weapon or prop 10+. Also pass `materials` (4-7 named colours — they become the palette, used as '$name' when texturing) and `motifs` (1-2 signature shapes to repeat in 3+ places). A plan that is too thin is refused with what to add — call again with the fuller list.",
+    inputSchema: obj(
+      {
+        subject: { type: "string", description: "What you are building, in a few words: 'forest spirit stag with mossy back', 'rusty dwarven battle axe'." },
+        kind: {
+          type: "string",
+          enum: ["creature", "character", "armor", "weapon", "prop", "mechanism", "building"],
+          description: "creature = any animal / monster / mob; character = humanoid / NPC; armor = a wearable set; weapon = sword, bow, staff, tool, shield; prop = item, furniture, block, decoration; mechanism = machine, vehicle; building = structure, scenery.",
+        },
+        detail: {
+          type: "string",
+          enum: ["simple", "standard", "hero"],
+          description: "How rich the model should be (default 'standard'). 'simple' only when the user asked for low-poly / minimal; 'hero' for a boss or a showcase piece. Sets the cube budget.",
+        },
+        parts: {
+          type: "array",
+          items: {},
+          description:
+            "Every part you will build: [{name:'muzzle', layer:'mass'}, {name:'chest_ruff', layer:'shell'}, {name:'eyes', layer:'detail'}, ...] — or plain strings ('hooves (detail)'). Name cubes after these parts when you build them: progress is tracked by name.",
+        },
+        materials: {
+          type: "object",
+          description: "Named colours, 4-7 of them: {coat:'#7a5a3c', belly:'#c9b08a', antler:'#d8cfb8', moss:'#4f7a3a', glow:'#7ff3ff'}. Stored as the palette (same as make_palette); texture with color:'$coat'.",
+        },
+        motifs: strArr("1-2 signature ideas repeated in 3+ places: ['crescent moon', 'glowing rune']. Repetition is what makes a model look designed."),
+        concept: { type: "string", description: "Optional: one or two sentences on the look and silhouette you are going for." },
+      },
+      ["subject", "kind", "parts"]
+    ),
+    handler: async (args) => {
+      const res: any = await callBlockbench("plan_model", args);
+      const { playbook, progress, next, ...plan } = res || {};
+      const lines = Array.isArray(playbook) ? playbook.join("\n") : String(playbook || "");
+      return [
+        {
+          type: "text",
+          text:
+            "PLAN ACCEPTED\n" + JSON.stringify(plan, null, 2) +
+            (lines ? "\n\n===== PLAYBOOK for this kind of model (follow it; the calls in it are real) =====\n" + lines : "") +
+            coachLines({ progress, next }),
+        },
+      ];
+    },
+  },
 
   // ===== orientation: which side is left? ==================================
   forward(
@@ -674,6 +759,10 @@ const catalogue: ToolDef[] = [
             "Stick the cube onto a face of another cube: {to:'<cube name>', face:'front'|'back'|'left'|'right'|'top'|'bottom'|north/south/east/west/up/down, at:[a,b] position on that face from -1 to 1 (0,0 = centre; north/south faces: [x,y], east/west: [z,y], up/down: [x,z]), embed: how far it sinks in (default 0; 0.1-0.3 hides seams), offset:[x,y,z] extra shift}. Requires `size`. Carries the target's rotation/bone, so details on a rotated plate sit flush.",
         },
         mirror: { type: "boolean", description: "Also create the mirrored twin across the model's centre line (names get _right/_left from where each lands)." },
+        bevel: {
+          oneOf: [{ type: "boolean" }, { type: "number" }],
+          description: "Cut the square edges off this block: true (automatic, ~15% of the thinnest side) or the amount in units. The block becomes 3 pieces (<name>, <name>_bevel_x, <name>_bevel_z) that read as one rounded mass. Use it on every big mass (torso, head, chest plate, hammer head). Same as bevel_cubes.",
+        },
         fix_z_fighting: FIX_Z,
         origin: vec3("Rotation pivot [x,y,z] (defaults to `from`)."),
         rotation: vec3("Rotation in degrees [x,y,z]. Single-axis is most reliable per cube."),
@@ -713,15 +802,17 @@ const catalogue: ToolDef[] = [
   ),
   forward(
     "add_cubes",
-    "Create many cubes in one call — the efficient way to author a detailed model. BUDGET: a simple prop is 30-60 cubes, a standard mob/NPC 100-180, a hero model 180-300+; a humanoid built from under ~70 cubes is a draft, not a model (audit_complexity enforces this). Hand-computing [from,to] is what you are worst at, so use this for the primary masses and reach for the generators for the rest: add_hollow_volume (hoods/helmets/armour shells), generate_array (hems, scales, plates, teeth, rivets), extrude_chain (horns, tails, tentacles), add_wing (bat/dragon wings with a continuous membrane), voxelize_matrix (blades, emblems, flat detail). Pass `cubes`: an array where each item takes the same fields as add_cube ({name, from, to, center, size, attach, mirror, origin, rotation, inflate, parent, side, box_uv, uv_offset, faces}); `attach.to` may name a cube created earlier in the same array, so you can build a part and its details in one call. Use mirror:true instead of hand-mirroring. Build symmetric parts by emitting both the left side and its mirror (negate X, flip Y/Z rotation signs) in the same array, and tag each with side:'left'/'right' — the model faces -Z so its OWN right is +X, and the whole batch is validated before anything is created, so a mirrored limb fails loudly instead of silently. Coplanar faces created by the batch are fixed automatically (z_fight_fixed in the result); still make overlapping parts clearly penetrate each other (>=0.1). Returns all created cubes with their face UVs.",
+    "Create a batch of cubes in one call — one BUILD PASS. Build in passes and look between them: pass 1 the main masses, screenshot_views, fix the proportions; pass 2 the second layer; pass 3 the small details. A call with more than 60 cubes is refused (a whole model written blind bakes every wrong guess into everything placed after it), and so is building on while 80+ cubes are unseen. Hand-computing [from,to] is what you are worst at, so place cubes with `center`+`size`, or better `attach` (lands ON another cube's face and cannot float) and `mirror:true` (builds the twin), and reach for the generators for the rest: add_hollow_volume (hoods/helmets/armour shells), generate_array (hems, scales, plates, teeth, rivets; `on` scatters them over a face), extrude_chain (horns, tails, tentacles), add_wing, voxelize_matrix (blades, emblems, flat detail), bevel_cubes. Pass `cubes`: an array where each item takes the same fields as add_cube ({name, from, to, center, size, attach, mirror, bevel, origin, rotation, inflate, parent, side}); `attach.to` may name a cube created earlier in the same array, so a part and its details go in one call. NAME every cube after the part it belongs to (muzzle, antler_right_2, pauldron_trim_left): plan progress and texture rules match on names. The model faces -Z so its OWN right is +X; the whole batch is validated before anything is created. Coplanar faces created by the batch are fixed automatically (z_fight_fixed); still make overlapping parts clearly penetrate each other (>=0.1). Returns one short line per cube (name, from, to) plus `progress` and `next`; pass verbose:true for uuids and face UVs.",
     obj(
       {
         cubes: {
           type: "array",
-          description: "Array of cube specs (each like add_cube's args).",
+          description: "Array of cube specs (each like add_cube's args). At most 60 cubes per call (a mirrored spec counts as 2).",
           items: { type: "object" },
         },
         fix_z_fighting: FIX_Z,
+        verbose: { type: "boolean", description: "Return every cube's full record (uuid, per-face UVs) instead of one short line each (default false)." },
+        force: { type: "boolean", description: "Skip the build-in-passes limits. Only for importing a finished model or when the user asked for it." },
       },
       ["cubes"]
     )
@@ -794,11 +885,16 @@ const catalogue: ToolDef[] = [
   ),
   forward(
     "generate_array",
-    "Repeat one element along a line, around a ring, or over a grid — the fix for parts you would otherwise collapse into one flat box. Universal: torn/shingled hems on cloaks and skirts, scales, feathers, overlapping armour plates, teeth in a jaw, spikes along a spine, rivets, fence posts, chain links, ribs, tassels. `mode:'linear'` needs start+end, `'radial'` needs center+radii (an ellipse in XZ, elements turned to face outward by default), `'grid'` needs start+end plus counts (or count). `anchor` decides how each element sits on its point: 'center' (default), 'top' (element HANGS from the point — use for fringes), 'bottom' (stands on it — spikes), 'min'. `jitter` breaks the machine-regular look, `size_decay` grows/shrinks elements along the run (per-step delta in units, negative to taper), `rotation_range` {min,max} gives each element its own tilt, and `depth_stagger` alternates neighbours in depth so overlapping rows CANNOT z-fight — always pass 0.05-0.2 for shingled rows. `seed` makes the randomness repeatable. The result reports `z_fight_pairs`: elements whose faces ended up on the same plane anyway (a row where each element overlaps two others still lines up), with the fix to apply — act on it rather than leaving it for check_model.",
+    "Repeat one element along a line, around a ring, over a grid — or over a FACE of an existing cube: `on:{cube:'back', face:'top'}` + `count` + `element_size` scatters the elements across that surface (moss on a back, scales on a flank, rivets on a plate, spikes along a spine with mode:'linear'), each one stuck to it like `attach`, following its rotation and bone, never floating; add `jitter` and `rotation_range` so it looks grown, not stamped. That is the easiest way to cover a bare surface. Otherwise: the fix for parts you would otherwise collapse into one flat box. Universal: torn/shingled hems on cloaks and skirts, scales, feathers, overlapping armour plates, teeth in a jaw, spikes along a spine, rivets, fence posts, chain links, ribs, tassels. `mode:'linear'` needs start+end, `'radial'` needs center+radii (an ellipse in XZ, elements turned to face outward by default), `'grid'` needs start+end plus counts (or count). `anchor` decides how each element sits on its point: 'center' (default), 'top' (element HANGS from the point — use for fringes), 'bottom' (stands on it — spikes), 'min'. `jitter` breaks the machine-regular look, `size_decay` grows/shrinks elements along the run (per-step delta in units, negative to taper), `rotation_range` {min,max} gives each element its own tilt, and `depth_stagger` alternates neighbours in depth so overlapping rows CANNOT z-fight — always pass 0.05-0.2 for shingled rows. `seed` makes the randomness repeatable. The result reports `z_fight_pairs`: elements whose faces ended up on the same plane anyway (a row where each element overlaps two others still lines up), with the fix to apply — act on it rather than leaving it for check_model.",
     obj(
       {
         fix_z_fighting: FIX_Z,
-        mode: { type: "string", enum: ["linear", "radial", "grid"], description: "Distribution (default 'linear')." },
+        on: {
+          type: "object",
+          description:
+            "Lay the elements over one face of an existing cube instead of giving coordinates: {cube:'<name>', face:'top'|'front'|'back'|'left'|'right'|'bottom', spread: 0..1.2 how much of the face to cover (default 0.85), embed: how far they sink in (default a quarter of their thickness), row: -1..1 where a mode:'linear' row sits across the face (default 0, the middle)}. `count` (or `counts:[across, along]`) sets how many; element_size is [w,h,d] in the cube's own axes. start/end/center are not needed.",
+        },
+        mode: { type: "string", enum: ["linear", "radial", "grid"], description: "Distribution (default 'linear'). With `on`: 'linear' = one row along the face's longer side, anything else = a grid over the face." },
         count: { type: "number", description: "How many elements (linear/radial; in grid mode it caps the total)." },
         element_size: vec3("Size of one element [width, height, depth] in units."),
         start: vec3("Linear: first point. Grid: one corner of the area."),
@@ -837,7 +933,7 @@ const catalogue: ToolDef[] = [
   ),
   forward(
     "extrude_chain",
-    "Build a tapering, curving chain of segments — optionally one BONE per segment, so it can be animated. Universal: tentacles, horns, antlers, claws, curved tails, tusks, branches, snake bodies, hair braids, cables, antennae, whip links. The chain grows along `direction` from `base_origin`; each segment is `taper`-thinner than the last and each bone adds `curvature` degrees on top of its parent, so segment i sits at base_rotation + i x curvature and the whole thing sweeps into a curve. With `create_bones:true` (default) the segments nest as a bone chain — that is what gives a tail follow-through and a tentacle its whip; the rest pose is laid out straight and the bone rotations produce the curve. With `create_bones:false` the rotations are baked into the cubes and it cannot be animated (and single-axis-rotation formats such as java_block will not honour compound angles). Returns `tip`, the world position where the chain ends, so you can attach something there.",
+    "Build a tapering, curving chain of segments — optionally one BONE per segment, so it can be animated. Universal: tentacles, horns, antlers, claws, curved tails, tusks, branches, snake bodies, hair braids, cables, antennae, whip links. The chain grows along `direction` from `base_origin`; each segment is `taper`-thinner than the last and each bone adds `curvature` degrees on top of its parent, so segment i sits at base_rotation + i x curvature and the whole thing sweeps into a curve. With `create_bones:true` (default) the segments nest as a bone chain — that is what gives a tail follow-through and a tentacle its whip; the rest pose is laid out straight and the bone rotations produce the curve. With `create_bones:false` the rotations are baked into the cubes and it cannot be animated (and single-axis-rotation formats such as java_block will not honour compound angles). Returns `tip`, the world position where the chain ends, so you can attach something there. `mirror:true` builds the pair in one call and `branches` adds tines / thorns / twigs. The result says in words where the chain went (`goes`: '9.4 up, 2.1 back, 3 toward the model's RIGHT (outward)') — read it: INWARD on a horn means the curvature sign is wrong.",
     obj(
       {
         fix_z_fighting: FIX_Z,
@@ -859,6 +955,12 @@ const catalogue: ToolDef[] = [
         inflate: { type: "number", description: "Inflate every segment." },
         parent: { type: "string", description: "uuid or name of the bone the chain hangs off." },
         side: { type: "string", enum: ["left", "right"], description: "The model's own side, enforced against base_origin (horns, tusks, arms)." },
+        mirror: { type: "boolean", description: "Also build the twin on the other side of the model in the same call (base_origin mirrored, the sideways curvature flipped, names _right / _left). Use it for every pair: horns, antlers, tusks, antennae, braids. base_origin must be off the centre line." },
+        branches: {
+          type: "object",
+          description:
+            "Grow spurs off the chain — antler tines, thorns on a vine, twigs on a branch, barbs on a tail: {count (default up to 3), length in units (default ~one segment), angle from the chain in degrees (default 45), toward: 'alternate' (default: forward, outward, forward...) | 'forward' | 'back' | 'out' | 'in' | 'up' | 'down', thickness 0.2-1.5 of the segment (default 0.7)}. Each spur is two cubes (<name>_tineN, <name>_tineN_tip) inside the segment's bone. A bare number means count.",
+        },
       },
       ["base_origin"]
     )
@@ -1096,18 +1198,18 @@ const catalogue: ToolDef[] = [
   ),
   forward(
     "check_model",
-    "Audit the model for problems that make results look broken, all in WORLD space (rotations, bones and inflate included): Z-FIGHTING (coplanar_overlap / duplicate_cube — faces on one plane that flicker; run fix_z_fighting), FLOATING parts (touch nothing — a belt hovering off the waist), HIDDEN cubes (fully inside another — invisible, wasted), off_pixel_grid / texel_density_mismatch (stretched or uneven pixels), untextured faces, zero-area or out-of-bounds UVs, degenerate sizes, cubes without a bone in animated formats, and left/right mistakes. Per-face issues are grouped per cube. Run after each build pass, then inspect_model to SEE the spots.",
+    "Audit the model for problems that make results look broken, all in WORLD space (rotations, bones and inflate included): Z-FIGHTING (coplanar_overlap / duplicate_cube — faces on one plane that flicker; run fix_z_fighting), FLOATING parts (touch nothing — a belt hovering off the waist), HIDDEN cubes (fully inside another — invisible, wasted), off_pixel_grid / texel_density_mismatch (stretched or uneven pixels), untextured faces, zero-area or out-of-bounds UVs, degenerate sizes, cubes without a bone in animated formats, and left/right mistakes. Per-face issues are grouped per cube. Until the model has a texture, the UV / texture findings are held back (they are all 'not textured yet' noise) and `geometry_issues` counts what matters. Run after each build pass and fix until geometry_issues is 0, then inspect_model to SEE the spots.",
     obj({})
   ),
   forward(
     "audit_complexity",
-    "THE detail gate — run it before you texture anything, and act on the verdict. It measures whether the model is actually built or is still a blockout wearing a costume: total cube count against a budget (simple prop 30-60, standard mob/NPC 100-180, hero/boss 180-300+), MONOLITHIC boxes (one cube holding >30% of the model's volume with nothing layered on it — the classic 'one cube per torso, one cube per cloak'), layering (how much geometry overlaps other geometry at all), micro-detail density (cubes <=2 units), bare slabs (a large face with nothing on or near it), bone-hierarchy depth, and how much is rotated. Returns `verdict`: 'too_primitive' (under budget — a humanoid under ~80 cubes is a draft, not a model), 'acceptable' or 'high_detail', plus `ready_for_texturing` and a concrete fix per issue. A high cube count with no layering still looks flat, so pair this with compare_reference (silhouette) and check_model (z-fighting, untextured faces).",
+    "THE detail gate — run it before you texture anything, and act on the verdict. It measures whether the model is actually built or is still a blockout wearing a costume: total cube count against a budget (simple prop 30-60, standard mob/NPC 100-180, hero/boss 180-300+), MONOLITHIC boxes (one cube holding >30% of the model's volume with nothing layered on it — the classic 'one cube per torso, one cube per cloak'), layering (how much geometry overlaps other geometry at all), micro-detail density (cubes <=2 units), bare slabs (a large face with nothing on or near it), bone-hierarchy depth, and how much is rotated. Returns `verdict`: 'too_primitive' (under budget — a humanoid under ~80 cubes is a draft, not a model), 'acceptable' or 'high_detail', plus `ready_for_texturing` and a concrete fix per issue. It also lists big blocks that still have all their square edges (boxy_mass — bevel_cubes fixes them in one call), the planned parts nothing was built for, and how far the model is from the target cube count: the minimum is a floor, not the goal. A high cube count with no layering still looks flat, so pair this with compare_reference (silhouette) and check_model (z-fighting, untextured faces).",
     obj({
       target: {
         type: "string",
         enum: ["auto", "prop", "character", "creature", "hero"],
         description:
-          "Which budget to judge against (default 'auto': a detected rig means 'character', otherwise 'prop'). 'prop' 30/80, 'character'/'creature' 80/180, 'hero' 120/300 (minimum / high-detail).",
+          "Which budget to judge against. Default 'auto': the budget of the plan made with plan_model, or — with no plan — of the kind guessed from the part names. The fixed ones: 'prop' 30/80, 'character'/'creature' 80/180, 'hero' 120/300 (minimum / high-detail).",
       },
       min_cubes: { type: "number", description: "Override the minimum cube count for this model." },
       monolith_share: { type: "number", description: "Volume share above which one cube counts as monolithic, 0.05-0.9 (default 0.3)." },
@@ -1117,7 +1219,7 @@ const catalogue: ToolDef[] = [
   ),
   forward(
     "pack_uv",
-    "Pack the UVs so every cube gets its own pixels. REQUIRED before texturing (new cubes all sit at uv [0,0] and would paint onto the same pixels); re-run after adding or resizing cubes. Mode auto (default): whole-unit cubes keep box UV; cubes thinner than 1 unit or off the pixel grid (gear teeth, hair strands, lace, rotated bands) get per-face UV with whole-pixel faces where the format allows it — box UV would collapse them to zero width or stretch them. Auto-grows the texture (preserving paint) if the layout overflows.",
+    "Pack the UVs so every cube gets its own pixels. REQUIRED before texturing (new cubes all sit at uv [0,0] and would paint onto the same pixels); re-run after adding or resizing cubes. Mode auto (default): whole-unit cubes keep box UV; cubes thinner than 1 unit or off the pixel grid (gear teeth, hair strands, lace, rotated bands) get per-face UV with whole-pixel faces where the format allows it — box UV would collapse them to zero width or stretch them. Auto-grows the texture (preserving paint) if the layout overflows; before the first texture exists the sheet also grows sideways, so a big model gets a square-ish sheet instead of a tall ribbon.",
     obj({
       mode: { type: "string", enum: ["auto", "box", "faces"], description: "auto (default), force box UV, or force per-face UV." },
       cubes: {
@@ -1182,6 +1284,18 @@ const catalogue: ToolDef[] = [
       },
       ["meshes"]
     )
+  ),
+  forward(
+    "bevel_cubes",
+    "Cut the square edges off big blocks — the one-call cure for a model that reads as crates. Each chosen cube becomes the stepped bevel every Blockbench artist builds by hand: three boxes in the same place, each full-size along one axis and inset on the other two, so the block keeps its size and position but all twelve edges are notched. Use it on the primary masses once the proportions are right: torso, chest, head, hips, a hammer head, a chest's lid, a breastplate. Omit `cubes` to bevel every big block automatically, or pass the names. The pieces are <name> (top/bottom faces), <name>_bevel_x (left/right faces) and <name>_bevel_z (front/back faces); attach, paint_face and generate_array {on} still take the block's own name and find the right piece, and a texture rule that matches <name> matches all three. edit_element, delete_element and mirror_element on <name> act on the whole block (from/to mean its overall box). Skip cubes that are meant to be sharp (blades, planks, bricks). Run pack_uv afterwards.",
+    obj({
+      cubes: {
+        oneOf: [{ type: "string" }, { type: "array", items: { type: "string" } }],
+        description: "Names/uuids of the cubes to bevel, or 'auto' (default): every block at least `min_size` on its thinnest side and 3% of the model's volume.",
+      },
+      amount: { type: "number", description: "How deep to cut each edge, in units (default: ~15% of the block's thinnest side, at least 0.5; never more than a third of it)." },
+      min_size: { type: "number", description: "With 'auto': the thinnest side a block needs to be bevelled (default 4)." },
+    })
   ),
   forward(
     "mirror_element",
@@ -1368,8 +1482,10 @@ const catalogue: ToolDef[] = [
   ),
   forward(
     "detail_cubes",
-    "The texturing engine. Every pixel is computed from the 3D point it lands on: hue-shifted light (cool shadows, warm lights — not a brightness multiplier), ambient occlusion where parts meet or tuck under others, 1px bevel highlights on edges, darkening toward the ground, and per-MATERIAL surface detail (cloth folds, hair strands + an anime shine band, metal sheen + scratches, wood grain, stone cracks, leather stitching, scales, glowing emissive). Patterns are laid out in world space so they continue across neighbouring cubes: plaid/tartan, stripes, checker, dots, panels (+rivets), grille/vents, hazard, bricks, planks, scales, trim/lace borders (solid, zigzag, dashed) on chosen edges, gradients, speckle. Rules match cube names (regex); colours may be palette keys from make_palette ('$hair', '$skirt.shadow'). Run pack_uv and create_texture first; re-run after changing geometry (the shading comes from it). Then paint_face for the face and paint_faces for any other crisp marking. style:'smooth' gives the old soft-gradient look.",
+    "The texturing engine. Every pixel is computed from the 3D point it lands on: hue-shifted light (cool shadows, warm lights — not a brightness multiplier), ambient occlusion where parts meet or tuck under others, 1px bevel highlights on edges, darkening toward the ground, and per-MATERIAL surface detail (cloth folds, hair strands + an anime shine band, metal sheen + scratches, wood grain, stone cracks, leather stitching, scales, glowing emissive). Patterns are laid out in world space so they continue across neighbouring cubes: plaid/tartan, stripes, checker, dots, panels (+rivets), grille/vents, hazard, bricks, planks, scales, trim/lace borders (solid, zigzag, dashed) on chosen edges, gradients, speckle. Rules match cube names (regex); colours may be palette keys from make_palette ('$hair', '$skirt.shadow'). Run pack_uv and create_texture first; re-run after changing geometry (the shading comes from it) — what paint_face / paint_faces drew is re-applied automatically. Write one rule per part group, specific rules first; the result lists `unmatched_cubes` (cubes no rule matched, grouped by name) so nothing is left the default colour — add rules for them and run again. REFUSED on a model started in this session that has no plan, is under its minimum cube count, or was never looked at: texturing a blockout wastes the pass (force:true overrides when the user wants a deliberately simple model). Then paint_face for the face and paint_faces for any other crisp marking. style:'smooth' gives the old soft-gradient look.",
     obj({
+      force: { type: "boolean", description: "Texture even though the model is under its cube budget or was never looked at. Only when the user asked for a deliberately simple model." },
+      keep_paint: { type: "boolean", description: "Re-apply earlier paint_face / paint_faces marks after the bake (default true). false forgets them." },
       materials: {
         type: "array",
         items: { type: "object" },
@@ -1494,10 +1610,20 @@ const catalogue: ToolDef[] = [
   // ===== rigging ===========================================================
   forward(
     "create_rig",
-    "Build a proper animation skeleton in one call — the fix for stiff, cardboard animation. Creates a full bone hierarchy with THREE segments per limb (upper / lower / hand-or-foot) so elbows and knees can actually bend, joint origins exactly on the pivots, a segmented spine + neck + head (+ optional jaw and tail chain), and correct *_left / *_right naming for the model's OWN sides. By default it also drops in a blocked-out placeholder body you reshape with edit_element and then add detail cubes into. Do this BEFORE modelling if the creature will be animated — retro-fitting an elbow into a finished 2-bone arm is far more work.",
+    "Build a proper animation skeleton in one call — the fix for stiff, cardboard animation. Creates a full bone hierarchy with THREE segments per limb (upper / lower / hand-or-foot) so elbows and knees can actually bend, joint origins exactly on the pivots, a segmented spine + neck + head (+ optional jaw and tail chain), and correct *_left / *_right naming for the model's OWN sides. By default it also drops in a blocked-out placeholder body you reshape with edit_element and then add detail cubes into. Do this BEFORE modelling if the creature will be animated — retro-fitting an elbow into a finished 2-bone arm is far more work. For a quadruped pass `build` (deer, horse, bovine, feline, bear, boar, lizard, rodent, canine): it sets the leg length, body depth, neck carriage and head size of that animal, which is what the silhouette is judged by.",
     obj({
       type: { type: "string", enum: ["humanoid", "quadruped"], description: "Skeleton template (default 'humanoid')." },
-      height: { type: "number", description: "Total height in units for a humanoid / shoulder height for a quadruped (humanoid default 32 = a Minecraft player)." },
+      build: {
+        type: "string",
+        description:
+          "Quadrupeds: the animal's proportions — what makes it read as THAT animal from the side. 'canine' (default: wolf, dog, fox), 'deer' (long thin legs, upright neck, small head: stag, elk, goat, llama), 'horse', 'bovine' (cow, bison, rhino), 'feline' (cat, lion, tiger: low, long, long tail), 'bear' (short thick legs, deep wide trunk, big head), 'boar' (pig, hippo), 'lizard' (crocodile, salamander, low dragon: sprawled, long tail), 'rodent' (rabbit, mouse). An animal name works too. ALWAYS pass it for a quadruped that is not dog-shaped — the default skeleton gives a deer terrier legs.",
+      },
+      leg_length: { type: "number", description: "With `build`: multiply the leg length (0.4-2.5, default 1). 1.3 = lankier, 0.7 = squat." },
+      neck_length: { type: "number", description: "With `build`: multiply how far the head is carried above the back (0-3, default 1)." },
+      body_length: { type: "number", description: "With `build`: multiply the trunk length (0.5-2, default 1)." },
+      body_width: { type: "number", description: "With `build`: multiply the trunk width (0.5-2, default 1)." },
+      head_size: { type: "number", description: "With `build`: multiply the head and snout size (0.5-2, default 1). Stylised / cute creatures: 1.3-1.6." },
+      height: { type: "number", description: "Total height in units: the top of the head, horns not counted (humanoid default 32 = a Minecraft player; quadrupeds: cat 9, wolf 16, deer 28, horse 30, bear 22)." },
       scale: { type: "number", description: "Extra uniform scale on top of `height`." },
       offset: vec3("Move the whole rig by [x,y,z] (e.g. to stand it on a different origin)."),
       arm_segments: { type: "number", description: "2 = upper+lower, 3 = +hand (default 3). Fewer than 3 means no wrist." },
@@ -1604,7 +1730,7 @@ const catalogue: ToolDef[] = [
     handler: async (args) => {
       const res: any = await callBlockbench("screenshot", args);
       return [
-        { type: "text", text: `${res.view} — looking at ${res.looking_at}. ${res.note || ""}` },
+        { type: "text", text: `${res.view} — looking at ${res.looking_at}. ${res.note || ""}` + coachLines(res) },
         { type: "image", data: res.base64, mimeType: "image/png" },
       ];
     },
@@ -1612,7 +1738,7 @@ const catalogue: ToolDef[] = [
   {
     name: "screenshot_views",
     description:
-      "Capture several camera angles in ONE call — PLUS close-ups of the spots where something is wrong or most likely to be wrong (z-fighting, floating parts, hidden cubes, left/right mix-ups, then the face, hands, feet, joints and gear contacts), each framed tight, with what stands in front clipped away and the cubes involved outlined and labelled. Views are named from the MODEL's point of view — 'front' shows its FACE, 'left' is the side its left arm is on — and each image is stamped with which edge is the model's right, because front views are mirrored. Defaults to front_right/front/left/back + up to 4 close-ups. STUDY the close-ups: they are where models break. Do this after each pass, then request_review so the USER confirms it.",
+      "Capture several camera angles in ONE call — PLUS close-ups of the spots where something is wrong or most likely to be wrong (z-fighting, floating parts, hidden cubes, left/right mix-ups, then the face, hands, feet, joints and gear contacts), each framed tight, with what stands in front clipped away and the cubes involved outlined and labelled. Views are named from the MODEL's point of view — 'front' shows its FACE, 'left' is the side its left arm is on — and each image is stamped with which edge is the model's right, because front views are mirrored. Defaults to front_right/front/left/back + up to 4 close-ups. STUDY the close-ups: they are where models break. The text of the result lists PROBLEMS the pictures cannot show (z-fighting, floating and buried parts): a model with problems listed is not done, whatever it looks like. Do this after each build pass, then request_review so the USER confirms it.",
     inputSchema: obj({
       views: {
         type: "array",
@@ -1630,7 +1756,7 @@ const catalogue: ToolDef[] = [
       const res: any = await callBlockbench("screenshot_views", args);
       const extra = [res.inspected?.length ? `Close-ups: ${res.inspected.join(" || ")}` : "", res.more_problems || ""].filter(Boolean).join("\n");
       return [
-        { type: "text", text: `Captured ${res.count} view(s). ${res.orientation}${extra ? "\n" + extra : ""}` },
+        { type: "text", text: `Captured ${res.count} view(s). ${res.orientation}${extra ? "\n" + extra : ""}` + coachLines(res) },
         ...shotBlocks(res.shots),
       ];
     },
